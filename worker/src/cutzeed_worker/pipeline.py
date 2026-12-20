@@ -14,7 +14,7 @@ from .llm_takes import apply_decisions
 from .script import Script
 from .subtitles import merge_subtitles, wrap_subtitles
 from .takes import coverage_warnings, prepare_chunk, select_takes
-from .timing import build_intervals, durations_text, srt_text, timing_map
+from .timing import build_intervals, durations_text, kept_text, srt_text, timing_map
 
 CACHE_VERSION = 1
 
@@ -97,6 +97,8 @@ def analyze(chunks: list[Chunk], duration: float, script_text: str, params: Para
                     "reason": c.reason, "cut_end": c.cut_end,
                     "inner_cuts": [list(x) for x in sorted(c.inner_cuts)],
                     "text_fixed": fixed.get(c.idx),
+                    # ข้อความซับที่ใช้จริง (ไม่มีสคริปต์: ที่แก้แล้ว + ตัดส่วนที่ตัดท้ายออก)
+                    "sub_text": None if script else kept_text(c, fixed.get(c.idx, c.text)).strip(),
                     "keep_start": round(ks, 3), "keep_end": round(ke, 3)})
     return {"duration": duration, "chunks": out, "intervals": intervals, "timing": timing,
             "warnings": warns, "sentences": script.sentences, "has_script": bool(script),

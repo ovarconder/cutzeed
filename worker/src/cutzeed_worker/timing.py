@@ -6,7 +6,7 @@ import re
 
 from .chunk import Chunk
 from .script import Script, norm
-from .subtitles import merge_subtitles, wrap_subtitles
+from .subtitles import _tokens, merge_subtitles, wrap_subtitles
 from .takes import script_pos_to_time
 
 
@@ -71,6 +71,22 @@ def script_pos_time(pos: int, kept: list[Chunk], script_norm: str, pad: float,
     return None
 
 
+def kept_text(c: Chunk, text: str) -> str:
+    """ข้อความซับของท่อนที่ถูกตัดท้าย (cut_end) → เฉพาะส่วนที่เก็บ
+    นับความยาว (normalize) ของคำที่พูดก่อนจุดตัด แล้วตัดข้อความ (ASR หรือที่แก้แล้ว) ที่รอยต่อคำใกล้ที่สุด"""
+    if c.cut_end is None or not c.norm_words:
+        return text
+    keep = sum(len(w[2]) for w in c.norm_words if w[0] < c.cut_end)
+    total = sum(len(w[2]) for w in c.norm_words)
+    if keep >= total:
+        return text
+    toks, acc, best = _tokens(text), 0, (abs(keep), 0)
+    for i, t in enumerate(toks, 1):
+        acc += len(norm(t))
+        best = min(best, (abs(acc - keep), i))
+    return "".join(toks[:best[1]]).strip()
+
+
 def timing_map(chunks: list[Chunk], script: Script, intervals, pad: float,
                keep_idx: set[int] | None = None,
                subtitle_text: dict[int, str] | None = None) -> dict:
@@ -86,7 +102,7 @@ def timing_map(chunks: list[Chunk], script: Script, intervals, pad: float,
     if not script:
         for c in sorted(kept, key=lambda c: c.idx):
             a, b = to_edited(c.speech_start, intervals), to_edited(c.keep_end(), intervals)
-            text = fixed.get(c.idx, c.text).strip()
+            text = kept_text(c, fixed.get(c.idx, c.text)).strip()
             if b > a and text:                    # ข้อความว่าง (ผู้ใช้ลบซับ) → ไม่แสดง
                 out["subtitles"].append({"start": a, "end": b, "text": text, "_k": ("c", c.idx)})
         return _with_cards(out, chunks, script, kept, intervals, pad)

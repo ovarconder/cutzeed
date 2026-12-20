@@ -412,15 +412,16 @@ function renderTranscript(){
   $("filterLabel").innerHTML = filter ? `· ${CAT[filter].label} <button class="ghost" style="padding:0 6px" onclick="setFilter(null)">✕</button>` : `· ${A.chunks.length} ท่อน`;
 }
 // ซับของท่อน (โหมดไม่มีสคริปต์): แสดงเมื่อต่างจากข้อความถอดเสียง + ปุ่ม ✎ แก้เอง
-const subText = c => c.text_fixed ?? c.text;
+const subText = c => c.sub_text ?? c.text_fixed ?? c.text;   // ซับที่ใช้จริง (ตัดส่วนที่ตัดท้ายออกแล้ว)
 function subHtml(c, kept){
   if (c.idx === editingIdx) return `<div class="subedit"><input id="subIn" value="${escapeHtml(subText(c))}">
       <button data-subsave>บันทึก</button>${c.sub_src==="user" ? `<button class="ghost" data-subreset title="กลับไปใช้ซับของ AI/ถอดเสียง">↺</button>` : ""}
       <button class="ghost" data-subcancel>✕</button></div>`;
   if (!kept) return "";
   const src = {user:"แก้เอง", ai:"AI"}[c.sub_src];
-  const body = c.text_fixed === "" ? `<div class="sub gone">(ไม่แสดงซับท่อนนี้)</div>`
-    : (c.text_fixed != null && c.text_fixed !== c.text) ? `<div class="sub"><span class="src">ซับ · ${src}</span>${escapeHtml(c.text_fixed)}</div>` : "";
+  const st = subText(c);
+  const body = st === "" ? `<div class="sub gone">(ไม่แสดงซับท่อนนี้)</div>`
+    : st !== c.text ? `<div class="sub"><span class="src">ซับ${src ? " · " + src : ""}</span>${escapeHtml(st)}</div>` : "";
   return body + `<button class="ghost edit" data-subedit="${c.idx}" title="แก้ข้อความซับของท่อนนี้">✎</button>`;
 }
 let editingIdx = -1;

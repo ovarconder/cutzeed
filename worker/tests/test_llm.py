@@ -198,3 +198,15 @@ def test_partial_retake_trims_tail_instead_of_dropping():
     c2 = Chunk(2, 30, 32, c1.text + "ครับ", words_of(30.0, *[w[2] for w in w1], "ครับ"))
     apply_decisions([c1, c2], [{**d, "idx": 1, "replaced_by": 2}])
     assert c1.action == "drop" and c1.category == "retake"
+
+
+def test_trimmed_chunk_subtitle_only_kept_part():
+    from cutzeed_worker.timing import kept_text
+    w = words_of(0.0, "ก็", "อยู่", "ด้าน", "สาย", "ถึง", "ร้าน", "แล้ว", "ช่วงนี้", "มี", "โป")
+    c = Chunk(0, 0, 5, "ก็อยู่ด้านสายถึงร้านแล้วช่วงนี้มีโป", w)
+    apply_decisions([c], [])                          # เตรียม norm_words
+    c.cut_end = 7 * 0.4 - 0.05                        # ตัดก่อน "ช่วงนี้"
+    assert kept_text(c, c.text) == "ก็อยู่ด้านสายถึงร้านแล้ว"
+    assert kept_text(c, "ก็อยู่ด้านซ้าย ถึงร้านแล้ว ช่วงนี้มีโปร") == "ก็อยู่ด้านซ้าย ถึงร้านแล้ว"   # ข้อความที่แก้แล้ว
+    c.cut_end = None
+    assert kept_text(c, c.text) == c.text

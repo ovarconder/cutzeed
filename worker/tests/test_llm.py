@@ -93,7 +93,7 @@ def test_long_retake_needs_evidence():
                           "reason": "เทคเก่า", "replaced_by": rb}
     kept = apply_decisions(chunks, [drop(0, 2), drop(1, 2)])
     assert [c.idx for c in kept] == [0, 2]              # #0 ไม่ถูกพูดซ้ำใน #2 → เก็บ
-    assert "ไม่ค่อยซ้ำกัน" in chunks[0].reason
+    assert "ถูกพูดซ้ำแค่" in chunks[0].reason
     assert chunks[1].category == "retake"               # เศษคำสั้น → ทิ้งได้
     kept = apply_decisions(chunks, [drop(0, None)])
     assert 0 in [c.idx for c in kept]                   # ไม่บอกท่อนที่พูดแทน → เก็บ
@@ -171,3 +171,30 @@ def test_decide_takes_refusal_raises_and_does_not_cache(tmp_path):
         decide_takes(sample(), str(cache), "claude-opus-5-5",
                      client=FakeClient(stop_reason="refusal"), log=lambda m: None)
     assert not cache.exists()
+
+
+def words_of(start, *ws):
+    """คำทีละคำ ห่างกัน 0.1 วิ (คำละ 0.3 วิ)"""
+    out, t = [], start
+    for w in ws:
+        out.append([t, t + 0.3, w]); t += 0.4
+    return out
+
+
+def test_partial_retake_trims_tail_instead_of_dropping():
+    """คลิปจริง (ไลฟ์ร้านอาหาร): "...ถึงร้านแล้วครับ ช่วงนี้มีโปร" แล้วท่อนหลังพูด "ช่วงนี้มีโปรโมชั่น" ใหม่
+    → AI ทิ้งทั้งท่อน = เส้นทางไปร้านหาย; ต้องตัดเฉพาะท้ายตั้งแต่ "ช่วงนี้" """
+    w0 = words_of(10.0, "ก็", "อยู่", "ด้าน", "ซ้าย", "ก็", "จะ", "ถึง", "ร้าน", "ของ", "เรา", "แล้ว",
+                  "นะครับ", "ช่วงนี้", "เรา", "มี", "โปร", "มัน")
+    c0 = Chunk(0, 9.9, 17.0, "".join(w[2] for w in w0), w0)
+    w1 = words_of(20.0, "ช่วงนี้", "เรา", "มี", "โปรโมชั่น", "นะครับ")
+    c1 = Chunk(1, 19.9, 22.0, "".join(w[2] for w in w1), w1)
+    d = {"idx": 0, "action": "drop", "category": "retake", "reason": "เทคเก่า", "replaced_by": 1}
+    kept = apply_decisions([c0, c1], [d])
+    assert [c.idx for c in kept] == [0, 1]
+    assert c0.category == "trimmed" and "ช่วงนี้" in c0.reason
+    assert abs(c0.cut_end - (10.0 + 12 * 0.4 - 0.05)) < 1e-6      # กลางช่องว่างก่อน "ช่วงนี้"
+    # พูดซ้ำเกือบทั้งท่อน → ทิ้งทั้งท่อนเหมือนเดิม
+    c2 = Chunk(2, 30, 32, c1.text + "ครับ", words_of(30.0, *[w[2] for w in w1], "ครับ"))
+    apply_decisions([c1, c2], [{**d, "idx": 1, "replaced_by": 2}])
+    assert c1.action == "drop" and c1.category == "retake"

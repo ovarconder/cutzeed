@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+from difflib import SequenceMatcher
+
 from rapidfuzz import fuzz
 
 from .chunk import Chunk
 from .fillers import apply_mid_fillers
+from .restarts import word_boundary
 from .takes import FILLER_REASON, prepare_chunk
 
 PROMPT_VERSION = 2          # เปลี่ยน prompt/schema แล้วเพิ่มเลขนี้ → cache เก่าใช้ไม่ได้
 
 # ทิ้งท่อนว่าเป็นเทคเก่า (retake): ท่อนยาวต้องมีหลักฐานว่าถูกพูดซ้ำจริง
 SHORT_FRAGMENT = 15         # ท่อนสั้นกว่านี้ (ตัวอักษรหลัง normalize) = เศษคำ เชื่อ AI ได้เลย
-RETAKE_MIN_SIM = 50         # ท่อนยาว: ต้องคล้ายท่อนที่พูดแทน (fuzz.partial_ratio) อย่างน้อยเท่านี้
+RETAKE_MIN_COVER = 60       # ท่อนยาว: ข้อความต้องถูกพูดซ้ำในท่อนที่พูดแทน ≥ เท่านี้ % ถึงจะทิ้งทั้งท่อน
+RESTART_HEAD = 12           # หาจุดเริ่มพูดใหม่กลางท่อน: เทียบต้นท่อนที่พูดแทนกี่ตัวอักษร
+RESTART_MIN_SIM = 80        #   ต้องคล้ายกันอย่างน้อยเท่านี้
 
 SYSTEM_PROMPT = """\
 คุณเป็นผู้ช่วยตัดต่อวิดีโอ/เสียงพากย์ภาษาไทย ผู้พูดอัดคลิปโดยไม่มีสคริปต์ พูดผิดแล้วพูดใหม่ได้หลายรอบ
@@ -78,19 +83,52 @@ def build_user_prompt(chunks: list[Chunk]) -> str:
     return "ท่อนทั้งหมด (เรียงตามเวลา):\n" + "\n".join(lines)
 
 
-def retake_rejection(c: Chunk, replaced_by, by_chunk: dict[int, Chunk]) -> str | None:
-    """เช็กว่า AI ทิ้งท่อน c เป็นเทคเก่าได้จริงไหม → None = ทิ้งได้, ข้อความ = เหตุผลที่ไม่ยอมทิ้ง
-    ท่อนสั้น (เศษคำ) เชื่อ AI; ท่อนยาวต้องคล้ายท่อนที่พูดแทน (กันตัดเนื้อหาจริงหาย)"""
-    if len(c.norm_text) <= SHORT_FRAGMENT:
+def coverage(a: str, b: str) -> float:
+    """ข้อความ a ถูกพูดซ้ำใน b กี่ % (ตัวอักษรของ a ที่จับคู่ได้ใน b ตามลำดับ)"""
+    if not a:
+        return 0.0
+    m = SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks()
+    return 100.0 * sum(x.size for x in m) / len(a)
+
+
+def restart_word(c: Chunk, r: Chunk) -> int | None:
+    """คำแรกในท่อน c ที่ผู้พูดเริ่มพูดสิ่งที่ท่อน r พูดใหม่ (ต้น r ตรงกับข้อความตั้งแต่คำนั้น) → index คำ"""
+    words = c.norm_words
+    m = min(RESTART_HEAD, len(r.norm_text))
+    if m < 6:
         return None
+    for k in range(len(words)):
+        tail = "".join(w[2] for w in words[k:])
+        if len(tail) < m:
+            break
+        if fuzz.ratio(tail[:m], r.norm_text[:m]) >= RESTART_MIN_SIM:
+            return k
+    return None
+
+
+def retake_verdict(c: Chunk, replaced_by, by_chunk: dict[int, Chunk]):
+    """AI บอกว่าท่อน c เป็นเทคเก่า → เช็กหลักฐานในข้อความ
+    คืน ("drop", None) | ("trim", เวลาที่ตัด, เหตุผล) | ("keep", เหตุผลที่ไม่ยอมทิ้ง)
+    - ท่อนสั้น (เศษคำ) เชื่อ AI
+    - ท่อนยาวถูกพูดซ้ำเกือบทั้งท่อน → ทิ้งทั้งท่อน
+    - พูดใหม่แค่ช่วงท้าย (เช่น "...ถึงร้านแล้วครับ ช่วงนี้มีโปร" → ท่อนหลังพูด "ช่วงนี้มีโปร" ใหม่)
+      → ตัดเฉพาะตั้งแต่จุดที่เริ่มพูดใหม่ เก็บเนื้อหาช่วงแรกไว้"""
+    if len(c.norm_text) <= SHORT_FRAGMENT:
+        return ("drop", None)
     r = by_chunk.get(replaced_by) if isinstance(replaced_by, int) else None
     if r is None or r.idx <= c.idx or not r.norm_text:
-        return "AI บอกว่าเป็นเทคเก่า แต่ไม่ได้ระบุท่อนที่พูดแทน → เก็บไว้"
-    sim = fuzz.partial_ratio(c.norm_text, r.norm_text)
-    if sim < RETAKE_MIN_SIM:
-        return (f"AI บอกว่าเป็นเทคเก่าของท่อน #{r.idx} แต่ข้อความไม่ค่อยซ้ำกัน "
-                f"(คล้าย {sim:.0f}%) → เก็บไว้")
-    return None
+        return ("keep", "AI บอกว่าเป็นเทคเก่า แต่ไม่ได้ระบุท่อนที่พูดแทน → เก็บไว้")
+    cov = coverage(c.norm_text, r.norm_text)
+    if cov >= RETAKE_MIN_COVER:
+        return ("drop", None)
+    k = restart_word(c, r)
+    if k == 0:
+        return ("drop", None)              # ขึ้นต้นเหมือนกัน แล้วพูดต่อผิด → ทั้งท่อนคือเทคเก่า
+    if k is not None:
+        return ("trim", word_boundary(c.norm_words, k),
+                f"ตัดท้ายตั้งแต่ \"{c.norm_words[k][2]}...\" — พูดใหม่ในท่อน #{r.idx}")
+    return ("keep", f"AI บอกว่าเป็นเทคเก่าของท่อน #{r.idx} แต่ข้อความถูกพูดซ้ำแค่ {cov:.0f}% "
+                    f"และหาจุดที่เริ่มพูดใหม่ไม่เจอ → เก็บไว้")
 
 
 def apply_decisions(chunks: list[Chunk], decisions: list[dict]) -> list[Chunk]:
@@ -109,13 +147,16 @@ def apply_decisions(chunks: list[Chunk], decisions: list[dict]) -> list[Chunk]:
             continue
         d = by_idx.get(c.idx)
         if d and d.get("action") == "drop" and d.get("category") in _DROP_CATEGORIES:
-            why_not = (retake_rejection(c, d.get("replaced_by"), by_chunk)
-                       if d["category"] == "retake" else None)
-            if why_not is None:
+            v = (retake_verdict(c, d.get("replaced_by"), by_chunk)
+                 if d["category"] == "retake" else ("drop", None))
+            if v[0] == "drop":
                 c.action, c.category = "drop", d["category"]
                 c.reason = str(d.get("reason") or "").strip() or "AI ตัดสินว่าทิ้ง"
                 continue
-            c.reason = why_not
+            if v[0] == "trim":
+                c.cut_end, c.category, c.reason = v[1], "trimmed", v[2]
+            else:
+                c.reason = v[1]
         if d is None:
             c.reason = "AI ไม่ได้ตัดสินท่อนนี้ → เก็บไว้"
         c.span = (0, 0)

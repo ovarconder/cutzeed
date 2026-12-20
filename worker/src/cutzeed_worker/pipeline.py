@@ -12,6 +12,7 @@ from .asr import transcribe_chunks
 from .chunk import Chunk
 from .llm_takes import apply_decisions
 from .script import Script
+from .subtitles import wrap_subtitles
 from .takes import coverage_warnings, prepare_chunk, select_takes
 from .timing import build_intervals, durations_text, srt_text, timing_map
 
@@ -122,7 +123,7 @@ def write_timing_files(p, tm: dict) -> list[str]:
     with open(files[0], "w", encoding="utf-8") as f:
         json.dump(tm, f, ensure_ascii=False, indent=1)
     with open(files[1], "w", encoding="utf-8") as f:
-        f.write(srt_text(tm["subtitles"]))
+        f.write(srt_text(wrap_subtitles(tm["subtitles"])))   # ตัดบรรทัดไม่ขาดกลางคำ
     if tm["scenes"]:
         files.append(p("_durations.txt"))
         with open(files[-1], "w", encoding="utf-8") as f:

@@ -1,0 +1,97 @@
+"""ตัดบรรทัดซับไทย (pure) — แบ่งที่รอยต่อคำเท่านั้น (PyThaiNLP), เว้นวรรคเดิมเป็นจุดแบ่งที่ดีที่สุด
+
+ซับ 1 อัน (ข้อความยาว) → การ์ดละไม่เกิน MAX_LINES บรรทัด, บรรทัดละไม่เกิน max_chars (ความกว้างที่เห็น)
+เลือกจุดแบ่งด้วย DP: บรรทัดน้อยที่สุดก่อน → แต่ละบรรทัดยาวใกล้กัน → แบ่งตรงเว้นวรรค
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+try:
+    from pythainlp.tokenize import word_tokenize as _tokenize
+except ImportError:
+    _tokenize = None
+
+MAX_LINE_CHARS = 30      # คลิปแนวตั้ง 9:16 ฟอนต์ขนาดอ่านง่าย
+MAX_LINES = 2
+_LINE_COST = 10_000      # ทุกบรรทัดที่เพิ่ม (ให้บรรทัดน้อยสุดก่อน)
+_NO_SPACE_PENALTY = 150  # แบ่งตรงที่ไม่มีเว้นวรรค (ยังอยู่ที่รอยต่อคำ แต่กลางวลี)
+
+
+def display_width(s: str) -> int:
+    """ความกว้างที่เห็น: สระบน/ล่าง วรรณยุกต์ (หมวด Mn) ไม่กินที่"""
+    return sum(1 for ch in s if unicodedata.category(ch) != "Mn")
+
+
+def _tokens(text: str) -> list[str]:
+    """คำ + ช่องว่าง (ช่องว่างหลายตัวรวมเป็น " ")"""
+    text = re.sub(r"\s+", " ", text.strip())
+    if _tokenize is None:
+        return re.split(r"( )", text)
+    out = []
+    for t in _tokenize(text, engine="newmm", keep_whitespace=True):
+        if t.isspace():
+            if out and out[-1] != " ":
+                out.append(" ")
+        elif t:
+            out.append(t)
+    return out
+
+
+def _lines(tokens: list[str], max_chars: int) -> list[str]:
+    n = len(tokens)
+    best = [0.0] + [float("inf")] * n        # best[i] = ต้นทุนต่ำสุดที่วาง tokens[:i] แล้วตัดบรรทัดที่ i
+    back = [0] * (n + 1)
+    for i in range(1, n + 1):
+        for j in range(i - 1, -1, -1):
+            line = "".join(tokens[j:i]).strip()
+            w = display_width(line)
+            if w > max_chars and i - j > 1:      # ยาวเกิน (ยอมเฉพาะคำเดียวที่ยาวกว่าบรรทัด)
+                break
+            if not line:
+                continue
+            at_space = i == n or tokens[i - 1] == " " or tokens[i] == " "
+            cost = (best[j] + _LINE_COST + (max_chars - min(w, max_chars)) ** 2
+                    + (0 if at_space else _NO_SPACE_PENALTY))
+            if cost < best[i]:
+                best[i], back[i] = cost, j
+    out, i = [], n
+    while i > 0:
+        j = back[i]
+        line = "".join(tokens[j:i]).strip()
+        if line:
+            out.append(line)
+        i = j
+    return out[::-1]
+
+
+def split_subtitle(text: str, max_chars: int = MAX_LINE_CHARS,
+                   max_lines: int = MAX_LINES) -> list[list[str]]:
+    """ข้อความ → การ์ด [[บรรทัด, ...], ...]"""
+    tokens = _tokens(text)
+    if not "".join(tokens).strip():
+        return []
+    lines = _lines(tokens, max_chars)
+    return [lines[i:i + max_lines] for i in range(0, len(lines), max_lines)]
+
+
+def wrap_subtitles(subs: list[dict], max_chars: int = MAX_LINE_CHARS,
+                   max_lines: int = MAX_LINES) -> list[dict]:
+    """[{start, end, text}] → ซับที่ตัดบรรทัดแล้ว (บรรทัดคั่นด้วย \\n)
+    ข้อความยาวเกิน 1 การ์ด → แยกเป็นหลายอัน แบ่งเวลาตามสัดส่วนความยาว"""
+    out = []
+    for s in subs:
+        cards = split_subtitle(s["text"], max_chars, max_lines)
+        if not cards:
+            continue
+        widths = [max(1, sum(display_width(x) for x in c)) for c in cards]
+        total, acc, t = sum(widths), 0, s["start"]
+        for k, (card, w) in enumerate(zip(cards, widths)):
+            acc += w
+            end = s["end"] if k == len(cards) - 1 else \
+                round(s["start"] + (s["end"] - s["start"]) * acc / total, 3)
+            out.append({"start": t, "end": end, "text": "\n".join(card)})
+            t = end
+    return out

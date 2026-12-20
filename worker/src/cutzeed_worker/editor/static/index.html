@@ -173,6 +173,11 @@ kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-b
             <button id="resetOverrides" class="ghost">ล้างที่แก้เอง</button></div>
           <div class="hint" style="margin-top:6px">ค่าที่มี * ต้องถอดเสียงใหม่ (ช้า)</div>
         </div>
+        <div class="group" id="llmGroup" style="display:none">
+          <h4>AI ตัดสินเทค (ไม่มีสคริปต์)</h4>
+          <div class="row"><button id="llmBtn" class="primary">🤖 ให้ AI ตัดสินเทคซ้ำ</button></div>
+          <div class="hint" id="llmHint" style="margin-top:6px"></div>
+        </div>
         <div class="group">
           <h4>สคริปต์</h4>
           <div class="row"><button id="editScript">แก้สคริปต์</button>
@@ -330,9 +335,28 @@ function showProgress(job){
 function setAnalysis(a, ov){
   A = a; overrides = {...(ov||{})};
   intervals = computeIntervals();
-  $("status").textContent = a.has_script ? "" : "ไม่มีสคริปต์ — ตัดแค่ช่วงเงียบ/เอ่อ";
+  const llm = a.llm || {};
+  $("status").textContent = a.has_script ? "" :
+    llm.used ? `ไม่มีสคริปต์ — AI ตัดสินเทคแล้ว (${llm.model})` : "ไม่มีสคริปต์ — ตัดแค่ช่วงเงียบ/เอ่อ";
+  $("llmGroup").style.display = a.has_script ? "none" : "";
+  $("llmBtn").style.display = llm.used ? "none" : "";
+  $("llmHint").textContent = llm.used
+    ? `ตัดสินโดย ${llm.model} แล้ว · ดูเหตุผลใต้แต่ละท่อน กด ✂/↺ แก้เองได้`
+    : `ให้ ${llm.model || "AI"} อ่าน transcript แล้วตัดเทคเก่า/คำพูดนอกเรื่องออก (เรียก API มีค่าใช้จ่ายเล็กน้อย ผลเก็บไว้ ไม่เสียซ้ำ)`;
   renderTranscript(); renderSide(); drawTimeline();
 }
+$("llmBtn").onclick = async () => {
+  if (Object.keys(overrides).length && !confirm("ที่แก้เองไว้จะถูกล้าง ต่อไหม?")) return;
+  const btn = $("llmBtn"); btn.disabled = true;
+  toast("🤖 AI กำลังอ่าน transcript และตัดสินเทค… (ประมาณ 10–60 วิ)", 0);
+  try {
+    const r = await jpost(`/api/projects/${pid}/llm`, {});
+    state = r.state; setAnalysis(r.analysis, state.overrides);
+    const n = r.analysis.chunks.filter(c => c.action === "drop").length;
+    toast(`AI ตัดสินแล้ว ✓ ตัดออก ${n} ท่อน`);
+  } catch(e) { toast("AI ตัดสินไม่สำเร็จ: " + escapeHtml(e.message), 0); }
+  finally { btn.disabled = false; }
+};
 
 // ---------- transcript ----------
 function renderTranscript(){

@@ -24,24 +24,63 @@ def model_name(model: str | None = None) -> str:
     return model or os.environ.get("LLM_MODEL") or DEFAULT_MODEL
 
 
-def decide_takes(chunks: list[Chunk], cache_path: str, model: str | None = None,
-                 client=None, log=print) -> list[dict]:
-    """ส่ง transcript ให้ Claude → [{idx, action, category, reason}] (ใช้ cache ถ้า input เดิม)
-    client: ใส่ตัวปลอมตอน test ได้; None = anthropic.Anthropic() (อ่าน ANTHROPIC_API_KEY)"""
+def friendly_error(e: Exception) -> str | None:
+    """error จากการเรียก AI → ข้อความภาษาไทยสำหรับผู้ใช้ (None = ไม่ใช่ error ของ AI)"""
+    import anthropic
+    if isinstance(e, anthropic.AuthenticationError):
+        return "API key ใช้ไม่ได้ — เช็ค ANTHROPIC_API_KEY ใน .env"
+    if isinstance(e, anthropic.RateLimitError):
+        return "เรียก AI ถี่เกินไป (rate limit) — รอสักครู่แล้วลองใหม่"
+    if isinstance(e, anthropic.APIStatusError):
+        return f"AI ตอบกลับผิดพลาด ({e.status_code}): {e.message}"
+    if isinstance(e, anthropic.APIConnectionError):
+        return "ต่อ AI ไม่ได้ — เช็คอินเทอร์เน็ต"
+    if isinstance(e, (LLMError, anthropic.AnthropicError)):
+        return f"ใช้ AI ไม่ได้: {e}"
+    return None
+
+
+def _prepare(chunks: list[Chunk], model: str | None):
+    """→ (ท่อนที่ส่ง, prompt, cache key) หรือ None ถ้าไม่มีท่อนที่มีเนื้อหา"""
     cands = candidates(chunks)
     if not cands:
-        return []
+        return None
     model = model_name(model)
     user = build_user_prompt(cands)
     digest = hashlib.sha256((SYSTEM_PROMPT + "\n" + user).encode("utf-8")).hexdigest()
-    key = {"v": PROMPT_VERSION, "model": model, "sha256": digest}
+    return cands, user, {"v": PROMPT_VERSION, "model": model, "sha256": digest}
 
-    if os.path.exists(cache_path):
-        with open(cache_path, encoding="utf-8") as f:
-            cache = json.load(f)
-        if cache.get("key") == key:
-            log(f"[cache] ใช้ผลตัดสินของ AI เดิม ({len(cache['decisions'])} ท่อน)")
-            return cache["decisions"]
+
+def _read_cache(cache_path: str, key: dict) -> list[dict] | None:
+    if not os.path.exists(cache_path):
+        return None
+    with open(cache_path, encoding="utf-8") as f:
+        cache = json.load(f)
+    return cache["decisions"] if cache.get("key") == key else None
+
+
+def cached_decisions(chunks: list[Chunk], cache_path: str,
+                     model: str | None = None) -> list[dict] | None:
+    """ผลตัดสินที่เคย cache ไว้ (ไม่เรียก API) — None = ยังไม่เคยให้ AI ตัดสิน transcript/รุ่นนี้"""
+    prep = _prepare(chunks, model)
+    if prep is None:
+        return []
+    return _read_cache(cache_path, prep[2])
+
+
+def decide_takes(chunks: list[Chunk], cache_path: str, model: str | None = None,
+                 client=None, log=print) -> list[dict]:
+    """ส่ง transcript ให้ Claude → [{idx, action, category, reason, replaced_by}] (ใช้ cache ถ้า input เดิม)
+    client: ใส่ตัวปลอมตอน test ได้; None = anthropic.Anthropic() (อ่าน ANTHROPIC_API_KEY)"""
+    prep = _prepare(chunks, model)
+    if prep is None:
+        return []
+    cands, user, key = prep
+    model = key["model"]
+    cached = _read_cache(cache_path, key)
+    if cached is not None:
+        log(f"[cache] ใช้ผลตัดสินของ AI เดิม ({len(cached)} ท่อน)")
+        return cached
 
     if client is None:
         import anthropic

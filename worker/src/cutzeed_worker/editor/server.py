@@ -22,6 +22,8 @@ import uuid
 import webbrowser
 from dataclasses import asdict
 
+import anthropic
+from dotenv import find_dotenv, load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
@@ -29,6 +31,7 @@ from pydantic import BaseModel
 from ..asr import Transcriber
 from ..audio import has_video, waveform_peaks
 from ..chunk import Chunk
+from ..llm import LLMError, cached_decisions, decide_takes, friendly_error, model_name
 from ..pipeline import Params, analyze, get_chunks, write_timing_files
 from ..render import render
 
@@ -44,6 +47,7 @@ _state_lock = threading.Lock()
 _jobs_lock = threading.Lock()          # กันเริ่มงาน/จบงานชนกัน
 JOBS: dict[str, dict] = {}             # สถานะงานที่กำลังถอดเสียง (อยู่ในหน่วยความจำ)
 CHUNKS: dict[str, tuple] = {}          # cache chunks ที่โหลดแล้ว: id → (chunks, duration)
+LLM_RUNNING: set[str] = set()          # โปรเจกต์ที่กำลังให้ AI ตัดสินอยู่ (กันกดซ้ำ)
 
 
 # ----------------------------------------------------------------------------
@@ -180,13 +184,24 @@ def get_loaded_chunks(pid: str, st: dict):
     return CHUNKS[pid]
 
 
+def llm_path(pid: str) -> str:
+    return os.path.join(pdir(pid), "llm.json")
+
+
 def analysis_for(pid: str, st: dict) -> dict:
-    """วิเคราะห์ตามค่าปัจจุบัน + ที่ผู้ใช้แก้เอง (overrides)"""
+    """วิเคราะห์ตามค่าปัจจุบัน + ที่ผู้ใช้แก้เอง (overrides)
+    ไม่มีสคริปต์ + เคยให้ AI ตัดสินแล้ว → ใช้ผลของ AI จาก cache (ไม่เรียก API ซ้ำ)"""
     loaded = get_loaded_chunks(pid, st)
     if not loaded:
         raise HTTPException(409, "ยังถอดเสียงไม่เสร็จ")
     chunks, duration = loaded
-    return analyze(chunks, duration, st["script"], params_of(st), st.get("overrides") or {})
+    decisions = None
+    if not (st["script"] or "").strip():
+        decisions = cached_decisions(chunks, llm_path(pid))
+    res = analyze(chunks, duration, st["script"], params_of(st), st.get("overrides") or {},
+                  decisions=decisions)
+    res["llm"] = {"model": model_name(), "used": decisions is not None}
+    return res
 
 
 # ----------------------------------------------------------------------------
@@ -272,6 +287,32 @@ def reanalyze(pid: str, req: AnalyzeReq):
         CHUNKS.pop(pid, None)
         start_job(pid)
         return {"retranscribing": True}
+    return get_project(pid)
+
+
+@app.post("/api/projects/{pid}/llm")
+def llm_decide(pid: str):
+    """ไม่มีสคริปต์: ให้ AI ตัดสินเทคซ้ำ (เรียก API จริง ใช้เวลาสักครู่) → ล้าง overrides"""
+    st = load_state(pid)
+    if (st["script"] or "").strip():
+        raise HTTPException(400, "โปรเจกต์นี้มีสคริปต์แล้ว ไม่ต้องใช้ AI")
+    loaded = get_loaded_chunks(pid, st)
+    if not loaded:
+        raise HTTPException(409, "ยังถอดเสียงไม่เสร็จ")
+    with _jobs_lock:
+        if pid in LLM_RUNNING:
+            raise HTTPException(409, "AI กำลังตัดสินโปรเจกต์นี้อยู่")
+        LLM_RUNNING.add(pid)
+    try:
+        decide_takes(loaded[0], llm_path(pid))
+    except (LLMError, anthropic.AnthropicError) as e:
+        raise HTTPException(502, friendly_error(e))
+    finally:
+        with _jobs_lock:
+            LLM_RUNNING.discard(pid)
+    st = load_state(pid)
+    st["overrides"] = {}
+    save_state(pid, st)
     return get_project(pid)
 
 
@@ -398,6 +439,7 @@ def main():
     ap.add_argument("--model", default=None)
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
+    load_dotenv(find_dotenv(usecwd=True))     # ANTHROPIC_API_KEY / LLM_MODEL จาก .env
     DATA, BACKEND, MODEL = os.path.expanduser(args.data), args.backend, args.model
     os.makedirs(os.path.join(DATA, "projects"), exist_ok=True)
     url = f"http://localhost:{args.port}"

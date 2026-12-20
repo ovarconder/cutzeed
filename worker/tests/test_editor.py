@@ -80,6 +80,53 @@ def test_export_uses_sent_overrides_for_render_and_timing(project, monkeypatch):
     assert "แล้วจะให้ข้าดีที่ของด้วยจริงนี้" in srt     # ท่อน #29 ที่เพิ่งกดเก็บ
 
 
+@pytest.fixture
+def noscript(project):
+    st = s.load_state(PID)
+    st["script"] = ""
+    s.save_state(PID, st)
+    return project
+
+
+def test_llm_button_uses_ai_decisions_then_cache(noscript, monkeypatch):
+    from test_llm import FakeClient
+    decisions = json.load(open(fixture("tomorrowland.llm_v2.json"), encoding="utf-8"))["decisions"]
+    fake = FakeClient(decisions)
+    real = s.decide_takes
+    monkeypatch.setattr(s, "decide_takes",
+                        lambda chunks, path: real(chunks, path, client=fake, log=lambda m: None))
+    c = TestClient(s.app)
+
+    before = c.get(f"/api/projects/{PID}").json()["analysis"]
+    assert before["llm"]["used"] is False                  # เปิดโปรเจกต์เฉยๆ ไม่เรียก AI
+    assert len(fake.calls) == 0
+
+    s.save_state(PID, {**s.load_state(PID), "overrides": {"3": "drop"}})
+    r = c.post(f"/api/projects/{PID}/llm")
+    assert r.status_code == 200
+    a = r.json()["analysis"]
+    assert a["llm"]["used"] is True
+    assert {x["idx"] for x in a["chunks"] if x["action"] == "drop"} == {0, 1, 2, 5, 6, 28, 29}
+    assert r.json()["state"]["overrides"] == {}             # ผลใหม่ → ล้างที่แก้เอง
+
+    again = c.get(f"/api/projects/{PID}").json()["analysis"]   # เปิดใหม่ → ใช้ cache
+    assert again["llm"]["used"] is True and len(fake.calls) == 1
+
+
+def test_llm_button_rejected_when_script_exists(project):
+    r = TestClient(s.app).post(f"/api/projects/{PID}/llm")
+    assert r.status_code == 400
+
+
+def test_llm_button_error_message(noscript, monkeypatch):
+    def boom(chunks, path):
+        raise s.LLMError("ไม่พบ API key — ใส่ ANTHROPIC_API_KEY ใน .env")
+    monkeypatch.setattr(s, "decide_takes", boom)
+    r = TestClient(s.app).post(f"/api/projects/{PID}/llm")
+    assert r.status_code == 502 and "API key" in r.json()["detail"]
+    assert PID not in s.LLM_RUNNING                         # กดใหม่ได้
+
+
 def test_export_timing_without_body(project):
     r = TestClient(s.app).post(f"/api/projects/{PID}/export_timing")
     assert r.status_code == 200

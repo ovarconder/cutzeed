@@ -11,7 +11,7 @@ from dotenv import find_dotenv, load_dotenv
 
 from .asr import Transcriber
 from .audio import has_video
-from .llm import DEFAULT_MODEL, LLMError, decide_takes
+from .llm import DEFAULT_MODEL, LLMError, decide_takes, friendly_error
 from .pipeline import Params, analyze, get_chunks, report_text, write_timing_files
 from .render import render
 
@@ -20,16 +20,8 @@ def llm_decisions(chunks, cache_path: str, model: str | None):
     """เรียก AI ตัดสินเทค; ใช้ไม่ได้ → None (กลับไปตัดแค่ filler) พร้อมบอกเหตุผล"""
     try:
         return decide_takes(chunks, cache_path, model)
-    except anthropic.AuthenticationError:
-        print("⚠ API key ใช้ไม่ได้ — เช็ค ANTHROPIC_API_KEY ใน .env")
-    except anthropic.RateLimitError:
-        print("⚠ เรียก AI ถี่เกินไป (rate limit) — รอสักครู่แล้วลองใหม่")
-    except anthropic.APIStatusError as e:
-        print(f"⚠ AI ตอบกลับผิดพลาด ({e.status_code}): {e.message}")
-    except anthropic.APIConnectionError:
-        print("⚠ ต่อ AI ไม่ได้ — เช็คอินเทอร์เน็ต")
     except (LLMError, anthropic.AnthropicError) as e:
-        print(f"⚠ ใช้ AI ไม่ได้: {e}")
+        print(f"⚠ {friendly_error(e)}")
     print("  → ตัดแค่ช่วงเงียบ/เอ่อ แทน")
     return None
 

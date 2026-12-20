@@ -5,6 +5,7 @@ from __future__ import annotations
 from rapidfuzz import fuzz
 
 from .chunk import Chunk
+from .fillers import apply_mid_fillers
 from .takes import FILLER_REASON, prepare_chunk
 
 PROMPT_VERSION = 2          # เปลี่ยน prompt/schema แล้วเพิ่มเลขนี้ → cache เก่าใช้ไม่ได้
@@ -118,5 +119,6 @@ def apply_decisions(chunks: list[Chunk], decisions: list[dict]) -> list[Chunk]:
         if d is None:
             c.reason = "AI ไม่ได้ตัดสินท่อนนี้ → เก็บไว้"
         c.span = (0, 0)
+        apply_mid_fillers(c)                     # เอ่อ/อ่า กลางท่อน
         kept.append(c)
     return kept

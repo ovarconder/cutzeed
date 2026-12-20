@@ -9,6 +9,7 @@ import numpy as np
 from rapidfuzz import fuzz
 
 from .chunk import Chunk
+from .fillers import apply_mid_fillers
 from .restarts import apply_restarts
 from .script import Script, norm
 from .words import group_words
@@ -118,6 +119,7 @@ def select_takes(chunks: list[Chunk], script: Script, min_score: float,
                 c.action, c.category, c.reason = "drop", "filler", FILLER_REASON
             else:
                 c.span = (0, 0)
+                apply_mid_fillers(c)
                 kept.append(c)
         return kept
 
@@ -190,6 +192,7 @@ def select_takes(chunks: list[Chunk], script: Script, min_score: float,
     for c in kept:
         if c.category != "adlib":
             apply_restarts(c, sn)
+        apply_mid_fillers(c, sn)                 # เอ่อ/อ่า กลางท่อน
     kept.sort(key=lambda k: k.idx)
     return kept
 

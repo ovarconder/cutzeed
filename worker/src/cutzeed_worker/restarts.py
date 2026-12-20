@@ -26,7 +26,7 @@ def _common_prefix(a: str, b: str) -> int:
     return n
 
 
-def _boundary(words, k: int) -> float:
+def word_boundary(words, k: int) -> float:
     """จุดตัดระหว่างคำ k-1 กับ k: กลางช่องว่างถ้ามี ไม่งั้นต้นคำ k"""
     a, b = words[k - 1][1], words[k][0]
     return round((a + b) / 2, 3) if b > a else round(b, 3)
@@ -70,12 +70,12 @@ def apply_restarts(c: Chunk, script_norm: str) -> None:
         return
     cuts = []
     if alive[0] > 0:                                   # เทคที่พูดไม่จบอยู่ต้นท่อน → เลื่อนจุดเริ่ม
-        new_start = _boundary(words, alive[0])
+        new_start = word_boundary(words, alive[0])
         cuts.append((c.speech_start, new_start))
         c.speech_start = new_start
     for a, b in zip(alive, alive[1:]):
         if b > a + 1:
-            cut = (_boundary(words, a + 1), _boundary(words, b))
+            cut = (word_boundary(words, a + 1), word_boundary(words, b))
             c.inner_cuts.append(cut)
             cuts.append(cut)
     note = "ตัดช่วงที่พูดผิดแล้วพูดใหม่ทันที " + ", ".join(f"{s:.2f}–{e:.2f}s" for s, e in cuts)

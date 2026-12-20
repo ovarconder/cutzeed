@@ -277,7 +277,11 @@ const isKept = c => (overrides[c.idx] || c.action) === "keep";
 // ---------- intervals (logic เดียวกับ build_intervals ใน python) ----------
 function computeIntervals(){
   if (!A) return [];
-  const iv = A.chunks.filter(isKept).map(c => [c.keep_start, c.keep_end, c.idx]).filter(x=>x[1]>x[0]).sort((a,b)=>a[0]-b[0]);
+  // ช่วงที่ตัดกลางท่อน (inner_cuts) แบ่งท่อนเป็นชิ้น — ไม่เผื่อ pad เข้าไปในช่วงที่ตัด
+  const pieces = c => { const b = [c.keep_start];
+    (c.inner_cuts||[]).forEach(([s,e]) => b.push(s, e)); b.push(c.keep_end);
+    const out = []; for (let i=0; i<b.length; i+=2) out.push([b[i], b[i+1], c.idx]); return out; };
+  const iv = A.chunks.filter(isKept).flatMap(pieces).filter(x=>x[1]>x[0]).sort((a,b)=>a[0]-b[0]);
   const out = [], mp = state.params.max_pause;
   for (const [s,e,idx] of iv){
     const last = out[out.length-1];

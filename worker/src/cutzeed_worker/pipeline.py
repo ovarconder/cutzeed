@@ -90,6 +90,7 @@ def analyze(chunks: list[Chunk], duration: float, script_text: str, params: Para
         out.append({"idx": c.idx, "start": c.start, "end": c.end, "text": c.text,
                     "score": c.score, "action": c.action, "category": c.category,
                     "reason": c.reason, "cut_end": c.cut_end,
+                    "inner_cuts": [list(x) for x in sorted(c.inner_cuts)],
                     "keep_start": round(ks, 3), "keep_end": round(ke, 3)})
     return {"duration": duration, "chunks": out, "intervals": intervals, "timing": timing,
             "warnings": warns, "sentences": script.sentences, "has_script": bool(script),

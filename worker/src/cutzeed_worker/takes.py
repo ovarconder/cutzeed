@@ -9,6 +9,7 @@ import numpy as np
 from rapidfuzz import fuzz
 
 from .chunk import Chunk
+from .restarts import apply_restarts
 from .script import Script, norm
 
 FILLERS = {"เอ่อ", "เออ", "อ่า", "อ้า", "อืม", "อึม", "เอิ่ม", "อ่ะ", "เอ้อ", "อา"}
@@ -45,7 +46,9 @@ def prepare_chunk(c: Chunk, script: Script | None = None):
                 chars.append(ch)
                 times.append(ws + (we - ws) * k / max(1, len(wn)))
         c.norm_text, c.char_times = "".join(chars), times
+        c.norm_words = [(ws, we, n(w)) for ws, we, w in words[lo:hi]]
     else:
+        c.norm_words = []
         c.norm_text = "" if n(c.text) in FILLERS else n(c.text)
         k = max(1, len(c.norm_text))
         c.char_times = [c.start + (c.end - c.start) * i / k for i in range(len(c.norm_text))]
@@ -177,6 +180,10 @@ def select_takes(chunks: list[Chunk], script: Script, min_score: float,
             c.action, c.category, c.span, c.score = "keep", "adlib", (gs, ge), round(r, 1)
             c.reason = "พูดไม่ตรงสคริปต์ แต่อยู่ตรงช่วงที่ขาด → เก็บไว้ (ด้นสด)"
             kept.append(c)
+    # เทคเสียที่พูดใหม่ทันทีโดยไม่หยุด (อยู่ในท่อนเดียวกัน)
+    for c in kept:
+        if c.category != "adlib":
+            apply_restarts(c, sn)
     kept.sort(key=lambda k: k.idx)
     return kept
 

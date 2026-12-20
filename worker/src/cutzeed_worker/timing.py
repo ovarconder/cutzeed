@@ -14,10 +14,14 @@ def build_intervals(kept: list[Chunk], duration: float, pad: float, max_pause: f
     เผื่อหัว/ท้าย pad; ท่อนที่ติดกัน (idx ต่อกัน) และเงียบ ≤ max_pause รวมเป็นช่วงเดียว"""
     iv = []
     for c in kept:
-        s = max(0.0, c.speech_start - pad)
-        e = min(duration, c.keep_end() + pad)
-        if e > s:
-            iv.append([s, e, c.idx])
+        # ช่วงที่ตัดกลางท่อน (inner_cuts) แบ่งท่อนเป็นชิ้น; ไม่เผื่อ pad เข้าไปในช่วงที่ตัด
+        bounds = [max(0.0, c.speech_start - pad)]
+        for cs, ce in sorted(c.inner_cuts):
+            bounds += [cs, ce]
+        bounds.append(min(duration, c.keep_end() + pad))
+        for s, e in zip(bounds[::2], bounds[1::2]):
+            if e > s:
+                iv.append([s, e, c.idx])
     iv.sort()
     merged = []
     for s, e, idx in iv:

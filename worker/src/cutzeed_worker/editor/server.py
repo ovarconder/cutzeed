@@ -289,7 +289,7 @@ class OverridesReq(BaseModel):
 @app.put("/api/projects/{pid}/overrides")
 def set_overrides(pid: str, req: OverridesReq):
     st = load_state(pid)
-    st["overrides"] = {k: v for k, v in req.overrides.items() if v in ("keep", "drop")}
+    st["overrides"] = clean_overrides(req.overrides)
     save_state(pid, st)
     return {"ok": True, "timing": analysis_for(pid, st)["timing"]}
 
@@ -310,14 +310,29 @@ def get_waveform(pid: str):
 
 
 class ExportReq(BaseModel):
-    intervals: list[tuple[float, float]]
+    overrides: dict[str, str] | None = None   # ที่แก้เองล่าสุดจากหน้าเว็บ (None = ใช้ที่บันทึกไว้)
     audio_only: bool = False
+
+
+def clean_overrides(ov: dict[str, str]) -> dict[str, str]:
+    return {k: v for k, v in ov.items() if v in ("keep", "drop")}
+
+
+def state_with_overrides(pid: str, overrides: dict[str, str] | None) -> dict:
+    """โหลด state; ถ้าหน้าเว็บส่ง overrides มา → บันทึกก่อน (กันกรณียังไม่ได้ save)"""
+    st = load_state(pid)
+    if overrides is not None:
+        st["overrides"] = clean_overrides(overrides)
+        save_state(pid, st)
+    return st
 
 
 @app.post("/api/projects/{pid}/export")
 def export(pid: str, req: ExportReq):
-    st = load_state(pid)
-    if not req.intervals:
+    st = state_with_overrides(pid, req.overrides)
+    # ช่วงที่ render กับ timing/ซับ มาจากผลวิเคราะห์ชุดเดียวกัน → ตรงกันเสมอ
+    res = analysis_for(pid, st)
+    if not res["intervals"]:
         raise HTTPException(400, "ไม่มีช่วงที่เก็บไว้")
     video = st["has_video"] and not req.audio_only
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -325,27 +340,30 @@ def export(pid: str, req: ExportReq):
     fname = f"{safe}_cut_{stamp}.{'mp4' if video else 'wav'}"
     out = os.path.join(pdir(pid), "exports", fname)
     try:
-        render(media_path(pid, st), out, [(float(s), float(e)) for s, e in req.intervals], video)
+        render(media_path(pid, st), out, res["intervals"], video)
     except Exception as e:
         raise HTTPException(500, str(e))
-    files = [out] + write_timing(pid, st, f"{safe}_cut_{stamp}")
+    files = [out] + write_timing(pid, res["timing"], f"{safe}_cut_{stamp}")
     return {"file": fname, "url": f"/api/projects/{pid}/exports/{fname}", "path": out,
             "files": [{"name": os.path.basename(f), "url": f"/api/projects/{pid}/exports/{os.path.basename(f)}"}
                       for f in files]}
 
 
-def write_timing(pid: str, st: dict, base: str) -> list[str]:
-    tm = analysis_for(pid, st)["timing"]
+def write_timing(pid: str, tm: dict, base: str) -> list[str]:
     d = os.path.join(pdir(pid), "exports")
     return write_timing_files(lambda suf: os.path.join(d, base + suf), tm)
 
 
+class ExportTimingReq(BaseModel):
+    overrides: dict[str, str] | None = None
+
+
 @app.post("/api/projects/{pid}/export_timing")
-def export_timing(pid: str):
-    st = load_state(pid)
+def export_timing(pid: str, req: ExportTimingReq | None = None):
+    st = state_with_overrides(pid, req.overrides if req else None)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     safe = re.sub(r"[^\w\- ]", "", st["name"]).strip() or "export"
-    files = write_timing(pid, st, f"{safe}_{stamp}")
+    files = write_timing(pid, analysis_for(pid, st)["timing"], f"{safe}_{stamp}")
     return {"dir": os.path.join(pdir(pid), "exports"),
             "files": [{"name": os.path.basename(f), "url": f"/api/projects/{pid}/exports/{os.path.basename(f)}"}
                       for f in files]}

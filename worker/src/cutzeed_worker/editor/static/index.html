@@ -557,13 +557,15 @@ async function doExport(audioOnly){
   if (!intervals.length) return toast("ไม่มีช่วงที่เก็บไว้");
   toast("กำลัง export…", 0);
   try{
-    const r = await jpost(`/api/projects/${pid}/export`, {intervals, audio_only: audioOnly});
+    clearTimeout(saveT);   // ส่ง overrides ล่าสุดไปด้วย → server คำนวณช่วง + ซับจากชุดเดียวกัน
+    const r = await jpost(`/api/projects/${pid}/export`, {overrides, audio_only: audioOnly});
     toast(`เสร็จแล้ว ✓ ${fileLinks(r.files)}<div class="hint mono">${escapeHtml(r.path)}</div>`, 0);
   }catch(e){ toast("export ไม่สำเร็จ: "+escapeHtml(e.message), 0); }
 }
 function fileLinks(files){ return (files||[]).map(f=>`<div><a href="${f.url}" style="color:var(--accent)">⬇ ${escapeHtml(f.name)}</a></div>`).join(""); }
 $("exportTiming").onclick = async () => {
-  try { const r = await jpost(`/api/projects/${pid}/export_timing`, {});
+  try { clearTimeout(saveT);
+        const r = await jpost(`/api/projects/${pid}/export_timing`, {overrides});
         toast(`ไฟล์เวลา + ซับ ✓ ${fileLinks(r.files)}<div class="hint mono">${escapeHtml(r.dir)}</div>`, 0); }
   catch(e){ toast("ไม่สำเร็จ: "+escapeHtml(e.message), 0); }
 };

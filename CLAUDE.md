@@ -36,6 +36,7 @@ docs/PHASE1_CUT.md        spec เฟส 1 (ตัดเทคเสีย)
 worker/
   pyproject.toml          จัดการด้วย uv
   src/cutzeed_worker/
+    chunk.py              Chunk: ท่อนเสียง (แบ่งตามช่วงเงียบ) + ผลวิเคราะห์ของท่อน
     script.py             อ่านสคริปต์ → วลี, คำอ่าน, จุดเปลี่ยนหน้า/"/"
     audio.py              โหลดเสียง, หาช่วงเงียบ (ffmpeg)
     asr.py                ถอดเสียง (mlx-whisper / faster-whisper)

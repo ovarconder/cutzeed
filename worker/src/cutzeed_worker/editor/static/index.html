@@ -50,6 +50,14 @@ main{display:grid;grid-template-columns:minmax(300px,1fr) minmax(380px,1.5fr) 30
 .chunk .why{grid-column:1/2;font-size:12px;color:var(--dim)}
 .badge{display:inline-block;font-size:11px;padding:0 6px;border-radius:4px;margin-left:6px;vertical-align:1px;color:#111;font-weight:600}
 .chunk.user .t::after{content:" · แก้เอง";color:var(--accent)}
+.chunk .sub{grid-column:1/2;font-size:13px;color:var(--c-adlib)}
+.chunk .sub .src{font-size:11px;color:var(--faint);margin-right:4px}
+.chunk .sub.gone{color:var(--faint);font-style:italic}
+.chunk .subedit{grid-column:1/2;display:flex;gap:6px;align-items:center}
+.chunk .subedit input{flex:1;min-width:0;padding:3px 8px}
+.chunk .subedit button{padding:3px 8px;font-size:12px}
+.chunk .edit{grid-column:2;padding:2px 8px;font-size:12px}
+#ctxIn{width:100%;min-height:70px;resize:vertical;font-size:13px}
 .warn{margin:10px 6px;padding:10px;border:1px dashed #5b4a1f;border-radius:8px;color:#d9c28a;font-size:12.5px}
 .warn b{color:var(--accent)}
 
@@ -177,6 +185,12 @@ kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-b
           <h4>AI ตัดสินเทค (ไม่มีสคริปต์)</h4>
           <div class="row"><button id="llmBtn" class="primary">🤖 ให้ AI ตัดสินเทคซ้ำ</button></div>
           <div class="hint" id="llmHint" style="margin-top:6px"></div>
+        </div>
+        <div class="group" id="fixGroup" style="display:none">
+          <h4>ซับ (ไม่มีสคริปต์)</h4>
+          <textarea id="ctxIn" placeholder="บริบทช่วย AI สะกดถูก เช่น ชื่อร้าน เมนู สินค้า ชื่อคน/สถานที่"></textarea>
+          <div class="row" style="margin-top:6px"><button id="fixBtn">✎ ให้ AI แก้คำผิดในซับ</button></div>
+          <div class="hint" id="fixHint" style="margin-top:6px"></div>
         </div>
         <div class="group">
           <h4>สคริปต์</h4>
@@ -347,8 +361,25 @@ function setAnalysis(a, ov){
   $("llmHint").textContent = llm.used
     ? `ตัดสินโดย ${llm.model} แล้ว · ดูเหตุผลใต้แต่ละท่อน กด ✂/↺ แก้เองได้`
     : `ให้ ${llm.model || "AI"} อ่าน transcript แล้วตัดเทคเก่า/คำพูดนอกเรื่องออก (เรียก API มีค่าใช้จ่ายเล็กน้อย ผลเก็บไว้ ไม่เสียซ้ำ)`;
+  $("fixGroup").style.display = a.has_script ? "none" : "";
+  if (document.activeElement !== $("ctxIn")) $("ctxIn").value = llm.context || "";
+  const nUser = a.chunks.filter(c => c.sub_src === "user").length;
+  $("fixHint").textContent = (llm.fixed
+    ? `AI แก้ไป ${llm.n_fixed} ท่อน (ซับสีเขียวใต้ข้อความ) · เปลี่ยนบริบทแล้วกดใหม่ได้`
+    : `ให้ ${llm.model || "AI"} แก้คำที่ถอดเสียงผิดตามบริบท (เรียก API มีค่าใช้จ่ายเล็กน้อย)`)
+    + ` · กด ✎ ที่ท่อนเพื่อแก้ซับเอง${nUser ? ` (แก้เองแล้ว ${nUser} ท่อน)` : ""}`;
   renderTranscript(); renderSide(); drawTimeline();
 }
+$("fixBtn").onclick = async () => {
+  const btn = $("fixBtn"); btn.disabled = true;
+  toast("✎ AI กำลังแก้คำผิดในซับ… (ประมาณ 10–60 วิ)", 0);
+  try {
+    const r = await jpost(`/api/projects/${pid}/llm_fix`, {context: $("ctxIn").value});
+    state = r.state; setAnalysis(r.analysis, overrides);
+    toast(`AI แก้ซับแล้ว ✓ ${r.analysis.llm.n_fixed} ท่อน`);
+  } catch(e) { toast("AI แก้ซับไม่สำเร็จ: " + escapeHtml(e.message), 0); }
+  finally { btn.disabled = false; }
+};
 $("llmBtn").onclick = async () => {
   if (Object.keys(overrides).length && !confirm("ที่แก้เองไว้จะถูกล้าง ต่อไหม?")) return;
   const btn = $("llmBtn"); btn.disabled = true;
@@ -375,11 +406,46 @@ function renderTranscript(){
       <button class="tog" data-tog="${c.idx}" title="${kept?"ตัดท่อนนี้":"เก็บท่อนนี้"} (X)">${kept?"✂ ตัด":"↺ เก็บ"}</button>
       <div class="txt">${escapeHtml(c.text || "…")}</div>
       ${c.reason && (!kept || c.category!=="keep") ? `<div class="why">${escapeHtml(c.reason)}</div>`:""}
+      ${A.has_script ? "" : subHtml(c, kept)}
     </div>`;
   }).join("") + (A.warnings.length && !filter ? `<div class="warn"><b>⚠ ส่วนของสคริปต์ที่อาจตกหล่น</b><br>${A.warnings.map(w=>`บรรทัด ${w.line} (${w.pct}%) — ${escapeHtml(w.text)}`).join("<br>")}</div>` : "");
   $("filterLabel").innerHTML = filter ? `· ${CAT[filter].label} <button class="ghost" style="padding:0 6px" onclick="setFilter(null)">✕</button>` : `· ${A.chunks.length} ท่อน`;
 }
+// ซับของท่อน (โหมดไม่มีสคริปต์): แสดงเมื่อต่างจากข้อความถอดเสียง + ปุ่ม ✎ แก้เอง
+const subText = c => c.text_fixed ?? c.text;
+function subHtml(c, kept){
+  if (c.idx === editingIdx) return `<div class="subedit"><input id="subIn" value="${escapeHtml(subText(c))}">
+      <button data-subsave>บันทึก</button>${c.sub_src==="user" ? `<button class="ghost" data-subreset title="กลับไปใช้ซับของ AI/ถอดเสียง">↺</button>` : ""}
+      <button class="ghost" data-subcancel>✕</button></div>`;
+  if (!kept) return "";
+  const src = {user:"แก้เอง", ai:"AI"}[c.sub_src];
+  const body = c.text_fixed === "" ? `<div class="sub gone">(ไม่แสดงซับท่อนนี้)</div>`
+    : (c.text_fixed != null && c.text_fixed !== c.text) ? `<div class="sub"><span class="src">ซับ · ${src}</span>${escapeHtml(c.text_fixed)}</div>` : "";
+  return body + `<button class="ghost edit" data-subedit="${c.idx}" title="แก้ข้อความซับของท่อนนี้">✎</button>`;
+}
+let editingIdx = -1;
+function startSubEdit(idx){
+  editingIdx = idx; renderTranscript();
+  const inp = $("subIn"); inp.focus(); inp.select();
+  inp.onkeydown = e => { if (e.key === "Enter") saveSub(inp.value); else if (e.key === "Escape") { editingIdx = -1; renderTranscript(); } };
+}
+async function saveSub(text){
+  const idx = editingIdx; editingIdx = -1;
+  try {
+    const r = await jpost(`/api/projects/${pid}/subtitle`, {idx, text}, "PUT");
+    A.chunks[A.chunks.findIndex(c => c.idx === idx)] = r.chunk; A.timing = r.timing;
+    setAnalysis(A, overrides);
+  } catch(e) { toast(e.message); renderTranscript(); }
+}
 $("transcript").addEventListener("click", e => {
+  if (e.target.closest(".subedit")) {
+    if (e.target.closest("[data-subsave]")) saveSub($("subIn").value);
+    else if (e.target.closest("[data-subreset]")) saveSub(null);
+    else if (e.target.closest("[data-subcancel]")) { editingIdx = -1; renderTranscript(); }
+    return;
+  }
+  const ed = e.target.closest("[data-subedit]");
+  if (ed) { startSubEdit(+ed.dataset.subedit); return; }
   const tog = e.target.closest("[data-tog]");
   if (tog) { toggleChunk(+tog.dataset.tog); return; }
   const row = e.target.closest(".chunk");
@@ -498,7 +564,7 @@ function tick(){
       document.querySelectorAll(".chunk.current").forEach(el=>el.classList.remove("current"));
       const el = document.querySelector(`.chunk[data-idx="${idx}"]`);
       if (el){ el.classList.add("current"); if (!player.paused) el.scrollIntoView({block:"nearest", behavior:"smooth"}); }
-      $("caption").textContent = c ? c.text : "";
+      $("caption").textContent = c ? (A.has_script ? c.text : subText(c)) : "";
     }
     $("timeLabel").textContent = preview ? `${fmt(editedTime(t))} / ${fmt(editedLen())}` : `${fmt(t)} / ${fmt(A.duration)}`;
     drawPlayhead(t);

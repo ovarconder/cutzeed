@@ -1,0 +1,130 @@
+"""ช่วงที่เก็บ, เวลาของแต่ละหน้า/จุด "/" ในคลิปที่ตัดแล้ว, ซับ (pure)"""
+
+from __future__ import annotations
+
+import re
+
+from .chunk import Chunk
+from .script import Script
+from .takes import script_pos_to_time
+
+
+def build_intervals(kept: list[Chunk], duration: float, pad: float, max_pause: float):
+    """ท่อนที่เก็บ → ช่วงเวลา [(s, e)] ในต้นฉบับ
+    เผื่อหัว/ท้าย pad; ท่อนที่ติดกัน (idx ต่อกัน) และเงียบ ≤ max_pause รวมเป็นช่วงเดียว"""
+    iv = []
+    for c in kept:
+        s = max(0.0, c.speech_start - pad)
+        e = min(duration, c.keep_end() + pad)
+        if e > s:
+            iv.append([s, e, c.idx])
+    iv.sort()
+    merged = []
+    for s, e, idx in iv:
+        if merged:
+            ps, pe, pidx = merged[-1]
+            if s <= pe or (idx == pidx + 1 and s - pe <= max_pause):
+                merged[-1] = [ps, max(pe, e), idx]
+                continue
+        merged.append([s, e, idx])
+    return [(round(s, 3), round(e, 3)) for s, e, _ in merged]
+
+
+def to_edited(t: float, intervals) -> float:
+    """เวลาในต้นฉบับ → เวลาในคลิปที่ตัดแล้ว (ถ้าอยู่ในส่วนที่ตัด จะเลื่อนไปต้นช่วงถัดไป)"""
+    acc = 0.0
+    for s, e in intervals:
+        if t >= e:
+            acc += e - s
+        else:
+            if t > s:
+                acc += t - s
+            break
+    return round(acc, 3)
+
+
+def script_pos_time(pos: int, kept: list[Chunk], script_norm: str, pad: float,
+                    lead: float = 0.08) -> float | None:
+    """ตำแหน่งในสคริปต์ → เวลาในต้นฉบับ (ใช้เฉพาะท่อนที่เก็บไว้)"""
+    # ตรงกับต้นท่อนพอดี (เช่น "/" ที่คนพากย์หยุดหายใจ) → ใช้จุดเริ่มพูดของท่อนนั้น
+    near = [c for c in kept if abs(c.span[0] - pos) <= 3 and c.category != "adlib"]
+    if near:
+        c = min(near, key=lambda k: (abs(k.span[0] - pos), -(k.span[1] - k.span[0])))
+        return max(c.speech_start - pad, c.speech_start - lead)
+    for c in kept:
+        s, e = c.span
+        if s <= pos < max(e, s + 1):
+            if c.category == "adlib" or pos <= s + 2:
+                t = c.speech_start
+            else:
+                t = script_pos_to_time(c, script_norm, pos)
+            return max(c.speech_start - pad, t - lead)
+    nxt = [c for c in kept if c.span[0] >= pos]      # อยู่ในช่วงที่ไม่ได้พูด → ใช้ท่อนถัดไป
+    if nxt:
+        c = min(nxt, key=lambda k: k.span[0])
+        return max(0.0, c.speech_start - pad)
+    return None
+
+
+def timing_map(chunks: list[Chunk], script: Script, intervals, pad: float,
+               keep_idx: set[int] | None = None) -> dict:
+    """เวลาเริ่ม/ความยาวของแต่ละหน้า + จุด "/" + ซับ (ในเวลาของคลิปที่ตัดแล้ว)
+    keep_idx: ท่อนที่เก็บจริง (รวมที่ผู้ใช้แก้เอง) — None = ใช้ผลของระบบ"""
+    kept = [c for c in chunks if c.span is not None and
+            ((c.idx in keep_idx) if keep_idx is not None else c.action == "keep")]
+    kept.sort(key=lambda c: c.span[0])
+    total = round(sum(e - s for s, e in intervals), 3)
+    out = {"total": total, "scenes": [], "beats": [], "subtitles": []}
+    if not script:
+        for c in sorted(kept, key=lambda c: c.idx):
+            a, b = to_edited(c.speech_start, intervals), to_edited(c.keep_end(), intervals)
+            if b > a:
+                out["subtitles"].append({"start": a, "end": b, "text": c.text.strip()})
+        return out
+
+    sn = script.norm_text
+    for m in script.marks:
+        t = script_pos_time(m["pos"], kept, sn, pad)
+        if t is None:
+            continue
+        item = {"label": m["label"], "orig": round(t, 3), "time": to_edited(t, intervals)}
+        if m["kind"] == "scene":
+            out["scenes"].append(item)
+        else:
+            item["scene"] = m["scene"]
+            out["beats"].append(item)
+    if out["scenes"]:
+        out["scenes"][0]["time"] = 0.0           # หน้าแรกเริ่มที่ 0 เสมอ
+    for i, sc in enumerate(out["scenes"]):
+        end = out["scenes"][i + 1]["time"] if i + 1 < len(out["scenes"]) else total
+        sc["end"], sc["duration"] = end, round(end - sc["time"], 3)
+
+    # ซับ: ใช้ข้อความจากสคริปต์ (สะกดถูก) ทีละวลี
+    times = []
+    for ss in script.starts:
+        t = script_pos_time(ss, kept, sn, pad, lead=0.0)
+        times.append(None if t is None else to_edited(t, intervals))
+    for i, text in enumerate(script.sentences):
+        if times[i] is None:
+            continue
+        nxt = next((x for x in times[i + 1:] if x is not None and x > times[i]), total)
+        clean = re.sub(r"\s*/\s*", " ", text).strip()
+        out["subtitles"].append({"start": times[i], "end": min(nxt, times[i] + 6), "text": clean})
+    return out
+
+
+def srt_text(subs: list[dict]) -> str:
+    def ts(t):
+        ms = int(round(t * 1000))
+        h, ms = divmod(ms, 3600000)
+        m, ms = divmod(ms, 60000)
+        s, ms = divmod(ms, 1000)
+        return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+    return "\n".join(f"{i}\n{ts(x['start'])} --> {ts(x['end'])}\n{x['text']}\n"
+                     for i, x in enumerate(subs, 1))
+
+
+def durations_text(tm: dict) -> str:
+    """รูปแบบสำหรับ render ภาพนิ่งทีละหน้า:  <หน้า> <วินาที>"""
+    return "".join(f"{sc['label'].zfill(2) if sc['label'].isdigit() else sc['label']} "
+                   f"{sc['duration']:.3f}\n" for sc in tm["scenes"])

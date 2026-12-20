@@ -1,0 +1,72 @@
+"""cutzeed-cut — ตัดเทคพูดผิดจากคำสั่ง (ใช้ทดสอบ/ประมวลผลทีละไฟล์)"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+
+from .asr import Transcriber
+from .audio import has_video
+from .pipeline import Params, analyze, get_chunks, report_text, write_timing_files
+from .render import render
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="cutzeed-cut",
+                                 description="ตัดเทคพูดผิดออกจากเสียงพากย์/วิดีโอ โดยเทียบกับสคริปต์")
+    ap.add_argument("input", help="ไฟล์เสียงหรือวิดีโอ")
+    ap.add_argument("script", nargs="?", default=None,
+                    help="ไฟล์สคริปต์ .txt (ไม่ใส่ = ตัดแค่ช่วงเงียบกับ เอ่อ/อ่า)")
+    ap.add_argument("-o", "--out-dir", default=None)
+    ap.add_argument("--backend", choices=["auto", "mlx", "faster"], default="auto")
+    ap.add_argument("--model", default=None)
+    d = Params()
+    ap.add_argument("--noise-db", type=float, default=d.noise_db, help="ระดับที่ถือว่าเงียบ (dB)")
+    ap.add_argument("--min-silence", type=float, default=d.min_silence, help="เงียบขั้นต่ำที่ใช้แบ่งท่อน (วิ)")
+    ap.add_argument("--min-score", type=float, default=d.min_score, help="คะแนนขั้นต่ำที่ถือว่าตรงสคริปต์")
+    ap.add_argument("--pad", type=float, default=d.pad, help="เผื่อหัว/ท้ายแต่ละท่อน (วิ)")
+    ap.add_argument("--max-pause", type=float, default=d.max_pause, help="ช่วงเงียบธรรมชาติที่ยอมเก็บ (วิ)")
+    ap.add_argument("--audio-only", action="store_true", help="ถึงเป็นวิดีโอก็ออกเป็นเสียงอย่างเดียว")
+    ap.add_argument("--retranscribe", action="store_true", help="ไม่ใช้ cache ถอดเสียงใหม่")
+    ap.add_argument("--dry-run", action="store_true", help="ทำรายงานอย่างเดียว ไม่ render")
+    args = ap.parse_args(argv)
+
+    inp = os.path.abspath(args.input)
+    base = os.path.splitext(os.path.basename(inp))[0]
+    out_dir = os.path.abspath(args.out_dir or os.path.dirname(inp))
+    os.makedirs(out_dir, exist_ok=True)
+    p = lambda suffix: os.path.join(out_dir, base + suffix)
+    params = Params(args.noise_db, args.min_silence, args.min_score, args.pad, args.max_pause)
+
+    script_text = ""
+    if args.script:
+        with open(args.script, encoding="utf-8") as f:
+            script_text = f.read()
+
+    chunks, duration = get_chunks(inp, p("_transcript.json"), params,
+                                  lambda: Transcriber(args.backend, args.model),
+                                  retranscribe=args.retranscribe)
+    print("[3/3] เทียบกับสคริปต์ + เลือกเทค")
+    res = analyze(chunks, duration, script_text, params)
+    report = report_text(os.path.basename(inp), res)
+    print("\n" + report)
+    with open(p("_report.txt"), "w", encoding="utf-8") as f:
+        f.write(report + "\n")
+    with open(p("_cuts.json"), "w", encoding="utf-8") as f:
+        json.dump({"input": inp, **res}, f, ensure_ascii=False, indent=1)
+    write_timing_files(p, res["timing"])
+
+    if args.dry_run or not res["intervals"]:
+        if not res["intervals"]:
+            print("\nไม่มีท่อนที่เก็บไว้ — ลองลด --min-score หรือเช็คสคริปต์")
+        return
+    video = has_video(inp) and not args.audio_only
+    out = p("_cut.mp4" if video else "_cut.wav")
+    print(f"\nrender → {out}")
+    render(inp, out, res["intervals"], video)
+    print("เสร็จ")
+
+
+if __name__ == "__main__":
+    main()

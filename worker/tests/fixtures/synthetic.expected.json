@@ -1,0 +1,60 @@
+{
+ "intervals": [
+  [
+   4.687,
+   11.021
+  ],
+  [
+   15.902,
+   21.436
+  ]
+ ],
+ "categories": [
+  "filler",
+  "retake",
+  "keep",
+  "trimmed",
+  "off_script",
+  "keep",
+  "keep",
+  "off_script"
+ ],
+ "actions": [
+  "drop",
+  "drop",
+  "keep",
+  "keep",
+  "drop",
+  "keep",
+  "keep",
+  "drop"
+ ],
+ "timing": {
+  "total": 11.868,
+  "scenes": [],
+  "beats": [],
+  "subtitles": [
+   {
+    "start": 0.12,
+    "end": 3.324,
+    "text": "วันนี้เราจะมาเล่าเรื่องน้ำปลาไทย"
+   },
+   {
+    "start": 3.324,
+    "end": 6.454,
+    "text": "น้ำปลาเป็นเครื่องปรุงที่อยู่คู่ครัวไทยมานาน"
+   },
+   {
+    "start": 6.454,
+    "end": 10.239,
+    "text": "หลายคนอาจไม่รู้ว่ามันทำจากปลากะตักและเกลือ"
+   },
+   {
+    "start": 10.239,
+    "end": 11.868,
+    "text": "ใช้เวลาหมักนานเป็นปี"
+   }
+  ]
+ },
+ "warnings": []
+}

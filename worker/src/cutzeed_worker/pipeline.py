@@ -1,0 +1,126 @@
+"""รวมขั้นตอน: ถอดเสียง (+cache) → วิเคราะห์ → รายงาน/ไฟล์เวลา"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass
+
+from .audio import SR, detect_speech, load_audio
+from .asr import transcribe_chunks
+from .chunk import Chunk
+from .script import Script
+from .takes import coverage_warnings, prepare_chunk, select_takes
+from .timing import build_intervals, durations_text, srt_text, timing_map
+
+CACHE_VERSION = 1
+
+
+@dataclass
+class Params:
+    noise_db: float = -35       # ระดับที่ถือว่าเงียบ (dB)
+    min_silence: float = 0.35   # ความยาวเงียบขั้นต่ำที่ใช้แบ่งท่อน (วิ)
+    min_score: float = 60       # คะแนนขั้นต่ำที่ถือว่าตรงสคริปต์
+    pad: float = 0.12           # เผื่อหัว/ท้ายแต่ละท่อน (วิ)
+    max_pause: float = 0.8      # ช่วงเงียบธรรมชาติที่ยอมเก็บไว้ (วิ)
+
+
+def fmt(t: float) -> str:
+    m, s = divmod(t, 60)
+    return f"{int(m):02d}:{s:05.2f}"
+
+
+def load_transcript(path: str) -> tuple[list[Chunk], float]:
+    with open(path, encoding="utf-8") as f:
+        d = json.load(f)
+    return [Chunk.from_cache(c) for c in d["chunks"]], d["duration"]
+
+
+def get_chunks(inp: str, cache_path: str, params: Params, get_transcriber,
+               retranscribe: bool = False, progress=None, log=print):
+    """ถอดเสียง (หรือโหลดจาก cache) → (chunks, duration)
+    get_transcriber: ฟังก์ชันที่คืน Transcriber (ให้ server cache โมเดลไว้ได้)"""
+    key = {"v": CACHE_VERSION, "mtime": os.path.getmtime(inp), "size": os.path.getsize(inp),
+           "noise_db": float(params.noise_db), "min_silence": float(params.min_silence)}
+    if not retranscribe and os.path.exists(cache_path):
+        with open(cache_path, encoding="utf-8") as f:
+            cache = json.load(f)
+        if cache.get("key") == key:
+            log(f"[cache] ใช้ผลถอดเสียงเดิม {len(cache['chunks'])} ท่อน")
+            return [Chunk.from_cache(c) for c in cache["chunks"]], cache["duration"]
+    log("[1/3] โหลดเสียง + หาช่วงเงียบ")
+    audio = load_audio(inp)
+    duration = len(audio) / SR
+    speech = detect_speech(inp, duration, params.noise_db, params.min_silence)
+    log(f"      ได้ {len(speech)} ท่อน จากเสียงยาว {fmt(duration)}")
+    if progress:
+        progress(0, len(speech), "")
+    log("[2/3] ถอดเสียง")
+    chunks = transcribe_chunks(audio, speech, get_transcriber(), progress, log)
+    with open(cache_path, "w", encoding="utf-8") as f:
+        json.dump({"key": key, "duration": duration,
+                   "chunks": [c.to_cache() for c in chunks]}, f, ensure_ascii=False, indent=1)
+    return chunks, duration
+
+
+def analyze(chunks: list[Chunk], duration: float, script_text: str, params: Params,
+            overrides: dict[str, str] | None = None) -> dict:
+    """เทียบกับสคริปต์ + เลือกเทค → ผลสำหรับรายงาน/UI
+    overrides: {"<idx>": "keep"|"drop"} ที่ผู้ใช้แก้เอง → ใช้กับ intervals/timing"""
+    script = Script.parse(script_text)
+    kept = select_takes(chunks, script, params.min_score)
+    warns = coverage_warnings(kept, script)
+
+    ov = overrides or {}
+    keep_idx = {c.idx for c in chunks if (ov.get(str(c.idx)) or c.action) == "keep"}
+    final = [c for c in chunks if c.idx in keep_idx]
+    intervals = build_intervals(final, duration, params.pad, params.max_pause)
+    timing = timing_map(chunks, script, intervals, params.pad, keep_idx if ov else None)
+
+    out = []
+    for c in chunks:
+        ks = max(0.0, c.speech_start - params.pad)
+        ke = min(duration, c.keep_end() + params.pad)
+        out.append({"idx": c.idx, "start": c.start, "end": c.end, "text": c.text,
+                    "score": c.score, "action": c.action, "category": c.category,
+                    "reason": c.reason, "cut_end": c.cut_end,
+                    "keep_start": round(ks, 3), "keep_end": round(ke, 3)})
+    return {"duration": duration, "chunks": out, "intervals": intervals, "timing": timing,
+            "warnings": warns, "sentences": script.sentences, "has_script": bool(script),
+            "kept_seconds": round(sum(e - s for s, e in intervals), 2)}
+
+
+def report_text(name: str, res: dict) -> str:
+    chunks = res["chunks"]
+    kept = sum(1 for c in chunks if c["action"] == "keep")
+    lines = [f"ไฟล์: {name}",
+             f"ความยาวเดิม {fmt(res['duration'])} → หลังตัด {fmt(res['kept_seconds'])}  "
+             f"(ท่อนทั้งหมด {len(chunks)}, เก็บ {kept}, ทิ้ง {len(chunks) - kept})", ""]
+    for c in chunks:
+        mark = "✓" if c["action"] == "keep" else "✗"
+        lines.append(f"{mark} #{c['idx']:03d} {fmt(c['start'])}-{fmt(c['end'])} "
+                     f"[{c['score']:5.1f}] {c['text']}")
+        if c["reason"]:
+            lines.append(f"        └ {c['reason']}")
+    if res["warnings"]:
+        lines += ["", "⚠ วลีในสคริปต์ที่อาจตกหล่น (ครอบคลุม < 70%):"]
+        lines += [f"   วลี {w['line']}: ({w['pct']}%) {w['text']}" for w in res["warnings"]]
+    return "\n".join(lines)
+
+
+def write_timing_files(p, tm: dict) -> list[str]:
+    """เขียน _timing.json, .srt, _durations.txt (ถ้ามีเลขหน้า) — p(suffix) → path"""
+    files = [p("_timing.json"), p(".srt")]
+    with open(files[0], "w", encoding="utf-8") as f:
+        json.dump(tm, f, ensure_ascii=False, indent=1)
+    with open(files[1], "w", encoding="utf-8") as f:
+        f.write(srt_text(tm["subtitles"]))
+    if tm["scenes"]:
+        files.append(p("_durations.txt"))
+        with open(files[-1], "w", encoding="utf-8") as f:
+            f.write(durations_text(tm))
+    return files
+
+
+__all__ = ["Params", "fmt", "get_chunks", "load_transcript", "analyze", "report_text",
+           "write_timing_files", "prepare_chunk"]

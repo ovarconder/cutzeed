@@ -1,0 +1,41 @@
+"""ท่อนเสียง (แบ่งตามช่วงเงียบ) + ผลวิเคราะห์ของท่อน"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Chunk:
+    idx: int
+    start: float            # เวลาเริ่ม/จบ จาก silencedetect (วินาที, absolute)
+    end: float
+    text: str = ""
+    words: list = field(default_factory=list)   # [[start, end, word], ...] absolute
+
+    # ผลวิเคราะห์ (คำนวณใหม่ทุกครั้งที่ analyze)
+    norm_text: str = ""
+    char_times: list = field(default_factory=list)
+    speech_start: float = 0.0
+    speech_end: float = 0.0
+    score: float = 0.0
+    span: tuple | None = None    # (s, e) ตำแหน่งในสคริปต์ (Script.norm_text)
+    action: str = "keep"         # keep / drop
+    category: str = "keep"       # keep / trimmed / adlib / retake / off_script / filler
+    reason: str = ""
+    cut_end: float | None = None  # ถ้าถูกตัดท้าย (เทคเสียต่อท้ายในท่อนเดียวกัน)
+
+    def reset(self):
+        self.action, self.category, self.reason = "keep", "keep", ""
+        self.cut_end, self.span, self.score = None, None, 0.0
+
+    def keep_end(self) -> float:
+        return self.cut_end if self.cut_end is not None else self.speech_end
+
+    def to_cache(self) -> dict:
+        return {"idx": self.idx, "start": self.start, "end": self.end,
+                "text": self.text, "words": self.words}
+
+    @classmethod
+    def from_cache(cls, d: dict) -> "Chunk":
+        return cls(d["idx"], d["start"], d["end"], d.get("text", ""), d.get("words", []))

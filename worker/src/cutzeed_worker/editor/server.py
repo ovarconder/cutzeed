@@ -41,6 +41,7 @@ app = FastAPI(title="CutZeed Editor")
 _transcriber = None
 _transcriber_lock = threading.Lock()   # ถอดเสียงทีละโปรเจกต์ (โมเดลตัวเดียว)
 _state_lock = threading.Lock()
+_jobs_lock = threading.Lock()          # กันเริ่มงาน/จบงานชนกัน
 JOBS: dict[str, dict] = {}             # สถานะงานที่กำลังถอดเสียง (อยู่ในหน่วยความจำ)
 CHUNKS: dict[str, tuple] = {}          # cache chunks ที่โหลดแล้ว: id → (chunks, duration)
 
@@ -88,7 +89,8 @@ def params_of(st: dict) -> Params:
 
 
 def run_job(pid: str, retranscribe: bool):
-    """ถอดเสียง (พื้นหลัง) แล้ววิเคราะห์"""
+    """ถอดเสียง (พื้นหลัง) แล้ววิเคราะห์
+    ถ้าระหว่างถอดมีคนสั่งงานใหม่ (job["rerun"]) → ถอดใหม่อีกรอบด้วยค่าล่าสุด"""
     job = JOBS[pid]
     logs = job["log"]
 
@@ -101,46 +103,69 @@ def run_job(pid: str, retranscribe: bool):
         if text:
             job["last"] = text
 
+    while True:
+        result, error = None, None
+        try:
+            st = load_state(pid)
+            mp = media_path(pid, st)
+            wf = os.path.join(pdir(pid), "waveform.json")
+            if not os.path.exists(wf):
+                log("สร้าง waveform")
+                with open(wf, "w") as f:
+                    json.dump(waveform_peaks(mp), f)
+            job["phase"] = "waiting"
+            with _transcriber_lock:
+                job["phase"] = "transcribing"
+                if _transcriber is None:
+                    log("โหลดโมเดล Whisper (ครั้งแรกอาจโหลดไฟล์ ~1.5GB)")
+                result = get_chunks(
+                    mp, os.path.join(pdir(pid), "transcript.json"), params_of(st),
+                    get_transcriber, retranscribe=retranscribe, progress=progress, log=log)
+        except Exception as e:
+            traceback.print_exc()
+            error = e
+
+        with _jobs_lock:
+            rerun = job.pop("rerun", None)
+            if rerun is None:
+                _finish_job(pid, job, result, error, retranscribe, log)
+                return
+        log("ค่าที่ใช้แบ่งท่อนเปลี่ยนระหว่างถอดเสียง → ถอดใหม่ด้วยค่าล่าสุด")
+        retranscribe = rerun
+        job["done"], job["total"], job["last"] = 0, 0, ""
+
+
+def _finish_job(pid: str, job: dict, result, error, retranscribe: bool, log):
+    """บันทึกผลงานถอดเสียง (เรียกภายใต้ _jobs_lock)"""
     try:
         st = load_state(pid)
-        mp = media_path(pid, st)
-        wf = os.path.join(pdir(pid), "waveform.json")
-        if not os.path.exists(wf):
-            log("สร้าง waveform")
-            with open(wf, "w") as f:
-                json.dump(waveform_peaks(mp), f)
-        job["phase"] = "waiting"
-        with _transcriber_lock:
-            job["phase"] = "transcribing"
-            if _transcriber is None:
-                log("โหลดโมเดล Whisper (ครั้งแรกอาจโหลดไฟล์ ~1.5GB)")
-            chunks, duration = get_chunks(
-                mp, os.path.join(pdir(pid), "transcript.json"), params_of(st),
-                get_transcriber, retranscribe=retranscribe, progress=progress, log=log)
-        CHUNKS[pid] = (chunks, duration)
-        st = load_state(pid)
-        if retranscribe or st.get("status") != "ready":
-            st["overrides"] = {}
-        st["status"] = "ready"
-        st["error"] = None
+        if error is None:
+            CHUNKS[pid] = result
+            if retranscribe or st.get("status") != "ready":
+                st["overrides"] = {}
+            st["status"], st["error"] = "ready", None
+        else:
+            st["status"], st["error"] = "error", str(error)
         save_state(pid, st)
-        job["phase"] = "done"
-    except Exception as e:
+    except Exception as e:                # เช่น โปรเจกต์ถูกลบไปแล้ว
         traceback.print_exc()
-        st = load_state(pid)
-        st["status"], st["error"] = "error", str(e)
-        save_state(pid, st)
-        job["phase"] = "error"
-        log(f"ผิดพลาด: {e}")
+        error = error or e
+    job["phase"] = "done" if error is None else "error"
+    if error is not None:
+        log(f"ผิดพลาด: {error}")
 
 
 def start_job(pid: str, retranscribe=False):
-    if JOBS.get(pid, {}).get("phase") in ("waiting", "transcribing"):
-        return
-    JOBS[pid] = {"phase": "waiting", "done": 0, "total": 0, "last": "", "log": []}
-    st = load_state(pid)
-    st["status"] = "transcribing"
-    save_state(pid, st)
+    with _jobs_lock:
+        job = JOBS.get(pid)
+        if job and job["phase"] in ("waiting", "transcribing"):
+            # มีงานค้างอยู่ → ให้งานนั้นถอดใหม่อีกรอบตอนจบ (ใช้ค่าล่าสุดจาก state.json)
+            job["rerun"] = job.get("rerun", False) or retranscribe
+            return
+        JOBS[pid] = {"phase": "waiting", "done": 0, "total": 0, "last": "", "log": []}
+        st = load_state(pid)
+        st["status"] = "transcribing"
+        save_state(pid, st)
     threading.Thread(target=run_job, args=(pid, retranscribe), daemon=True).start()
 
 

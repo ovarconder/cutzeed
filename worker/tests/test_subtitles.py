@@ -70,3 +70,26 @@ def test_srt_has_two_line_cards():
 @pytest.mark.parametrize("text", ["", "   "])
 def test_empty_text(text):
     assert wrap_subtitles([{"start": 0, "end": 1, "text": text}], 30) == []
+
+
+def sub(s, e, text, line=0):
+    return {"start": s, "end": e, "text": text, "line": line}
+
+
+def test_merge_short_phrases_into_one_card():
+    from cutzeed_worker.subtitles import merge_subtitles
+    subs = [sub(0.0, 1.0, "เลื่อนฟีดอยู่ดีๆ"), sub(1.0, 2.6, "ก็เจอโพสต์นี้ครับ"),
+            sub(2.6, 3.3, "บอกว่าเวที"), sub(3.3, 4.3, "Tomorrowland")]
+    out = merge_subtitles(subs)
+    assert out[0]["start"] == 0.0 and out[-1]["end"] == 4.3
+    assert len(out) < len(subs)
+    for x in out:                                   # ทุกการ์ดยังอยู่ใน 2 บรรทัด
+        assert len(split_subtitle(x["text"])) == 1
+
+
+def test_merge_respects_script_lines_gaps_and_duration():
+    from cutzeed_worker.subtitles import merge_subtitles
+    assert len(merge_subtitles([sub(0, 1, "ประโยคแรก", 0), sub(1, 2, "ประโยคใหม่", 1)])) == 2
+    assert len(merge_subtitles([sub(0, 1, "ก่อนหยุด"), sub(1.5, 2, "หลังหยุด")])) == 2
+    assert len(merge_subtitles([sub(0, 5, "ยาวมาก"), sub(5, 8, "ต่ออีก")])) == 2
+    assert len(merge_subtitles([sub(0, 1, "สั้น"), sub(1.2, 2, "ต่อ")])) == 1

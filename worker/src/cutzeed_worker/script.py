@@ -46,6 +46,7 @@ class Script:
     norm_text: str = ""                                   # สคริปต์ทั้งหมดแบบ normalize ต่อกัน
     readings: dict[str, str] = field(default_factory=dict)
     marks: list[dict] = field(default_factory=list)      # {kind: scene|beat, label, scene, pos}
+    phrase_lines: list[int] = field(default_factory=list)  # วลีแต่ละอันมาจากบรรทัดไหนของสคริปต์
 
     def norm(self, text: str) -> str:
         return norm(text, self.readings)
@@ -91,7 +92,7 @@ class Script:
                 raw_marks.append({"kind": kind, "label": label, "phrase": phrase_idx,
                                   "offset": shift + off, "scene": scene_now})
 
-        for l in body:
+        for li, l in enumerate(body):
             if not l or l.startswith("#"):
                 continue
             m = re.fullmatch(r"(\d+)[.)]?", l)
@@ -117,6 +118,7 @@ class Script:
                 if len(n(buf)) >= MIN_PHRASE:
                     flush(buf_marks, len(phrases))
                     phrases.append(buf)
+                    sc.phrase_lines.append(li)
                     buf, buf_marks = "", []
             if n(buf) or buf_marks:
                 if phrases and len(n(buf)) < MIN_PHRASE:      # เศษท้ายบรรทัด → ต่อท้ายวลีก่อน
@@ -126,6 +128,7 @@ class Script:
                 else:
                     flush(buf_marks, len(phrases))
                     phrases.append(buf)
+                    sc.phrase_lines.append(li)
 
         for p in phrases:
             sc.starts.append(len(sc.norm_text))

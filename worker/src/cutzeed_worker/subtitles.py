@@ -77,6 +77,30 @@ def split_subtitle(text: str, max_chars: int = MAX_LINE_CHARS,
     return [lines[i:i + max_lines] for i in range(0, len(lines), max_lines)]
 
 
+MERGE_MAX_GAP = 0.3      # วลีห่างกันเกินนี้ (หยุดพูด) → ไม่รวม
+MERGE_MAX_DUR = 7.0      # การ์ดที่รวมแล้วยาวไม่เกินนี้
+
+
+def merge_subtitles(subs: list[dict], max_chars: int = MAX_LINE_CHARS,
+                    max_lines: int = MAX_LINES) -> list[dict]:
+    """รวมวลีสั้นที่ติดกันเป็นการ์ดเดียว (ซับทีละวลีบางอันขึ้นไม่ถึงวินาที อ่านไม่ทัน)
+    รวมเมื่อ: บรรทัดเดียวกันในสคริปต์ (key "line"), ห่างกัน ≤ MERGE_MAX_GAP,
+    การ์ดยาว ≤ MERGE_MAX_DUR และข้อความรวมยังอยู่ในการ์ดเดียว"""
+    out: list[dict] = []
+    for s in subs:
+        if out:
+            p = out[-1]
+            text = f"{p['text']} {s['text']}"
+            if (p.get("line") == s.get("line")
+                    and s["start"] - p["end"] <= MERGE_MAX_GAP
+                    and s["end"] - p["start"] <= MERGE_MAX_DUR
+                    and len(split_subtitle(text, max_chars, max_lines)) == 1):
+                out[-1] = {**p, "end": s["end"], "text": text}
+                continue
+        out.append(dict(s))
+    return out
+
+
 def wrap_subtitles(subs: list[dict], max_chars: int = MAX_LINE_CHARS,
                    max_lines: int = MAX_LINES) -> list[dict]:
     """[{start, end, text}] → ซับที่ตัดบรรทัดแล้ว (บรรทัดคั่นด้วย \\n)

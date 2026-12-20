@@ -113,7 +113,9 @@ def timing_map(chunks: list[Chunk], script: Script, intervals, pad: float,
             continue
         nxt = next((x for x in times[i + 1:] if x is not None and x > times[i]), total)
         clean = re.sub(r"\s*/\s*", " ", text).strip()
-        out["subtitles"].append({"start": times[i], "end": min(nxt, times[i] + 6), "text": clean})
+        line = script.phrase_lines[i] if i < len(script.phrase_lines) else None
+        out["subtitles"].append({"start": times[i], "end": min(nxt, times[i] + 6), "text": clean,
+                                 "line": line})       # บรรทัดในสคริปต์ (ใช้รวมวลีเป็นการ์ดซับ)
 
     # ท่อนนอกสคริปต์ที่ผู้ใช้กดเก็บเอง (ไม่มี span) → ใช้ข้อความจาก ASR
     if keep_idx is not None:

@@ -110,6 +110,17 @@ def timing_map(chunks: list[Chunk], script: Script, intervals, pad: float,
         nxt = next((x for x in times[i + 1:] if x is not None and x > times[i]), total)
         clean = re.sub(r"\s*/\s*", " ", text).strip()
         out["subtitles"].append({"start": times[i], "end": min(nxt, times[i] + 6), "text": clean})
+
+    # ท่อนนอกสคริปต์ที่ผู้ใช้กดเก็บเอง (ไม่มี span) → ใช้ข้อความจาก ASR
+    if keep_idx is not None:
+        for c in chunks:
+            if c.idx in keep_idx and c.span is None and c.text.strip():
+                a, b = to_edited(c.speech_start, intervals), to_edited(c.keep_end(), intervals)
+                if b > a:
+                    out["subtitles"].append({"start": a, "end": b, "text": c.text.strip()})
+        out["subtitles"].sort(key=lambda x: x["start"])
+        for x, y in zip(out["subtitles"], out["subtitles"][1:]):
+            x["end"] = min(x["end"], y["start"])         # กันซับทับกัน
     return out
 
 

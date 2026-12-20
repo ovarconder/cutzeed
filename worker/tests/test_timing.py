@@ -1,4 +1,6 @@
+from conftest import fixture
 from cutzeed_worker.chunk import Chunk
+from cutzeed_worker.pipeline import Params, analyze, load_transcript
 from cutzeed_worker.timing import build_intervals, srt_text, to_edited
 
 
@@ -31,6 +33,17 @@ def test_to_edited():
     assert to_edited(1.5, iv) == 0.5
     assert to_edited(3.0, iv) == 1.0      # อยู่ในส่วนที่ตัด → เลื่อนไปต้นช่วงถัดไป
     assert to_edited(5.5, iv) == 1.5
+
+
+def test_user_kept_off_script_chunk_gets_subtitle():
+    """ท่อนนอกสคริปต์ที่ผู้ใช้กดเก็บเอง ต้องมีซับ (ใช้ข้อความจาก ASR) และซับต้องไม่ทับกัน"""
+    chunks, duration = load_transcript(fixture("tomorrowland.asr.json"))
+    script = open(fixture("tomorrowland.script.txt"), encoding="utf-8").read()
+    res = analyze(chunks, duration, script, Params(), overrides={"29": "keep"})
+    subs = res["timing"]["subtitles"]
+    assert any(s["text"] == "แล้วจะให้ข้าดีที่ของด้วยจริงนี้" for s in subs)
+    for a, b in zip(subs, subs[1:]):
+        assert a["end"] <= b["start"]
 
 
 def test_srt():

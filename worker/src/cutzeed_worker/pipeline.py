@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from .audio import SR, detect_speech, load_audio
 from .asr import transcribe_chunks
 from .chunk import Chunk
+from .llm_takes import apply_decisions
 from .script import Script
 from .takes import coverage_warnings, prepare_chunk, select_takes
 from .timing import build_intervals, durations_text, srt_text, timing_map
@@ -64,11 +65,16 @@ def get_chunks(inp: str, cache_path: str, params: Params, get_transcriber,
 
 
 def analyze(chunks: list[Chunk], duration: float, script_text: str, params: Params,
-            overrides: dict[str, str] | None = None) -> dict:
+            overrides: dict[str, str] | None = None,
+            decisions: list[dict] | None = None) -> dict:
     """เทียบกับสคริปต์ + เลือกเทค → ผลสำหรับรายงาน/UI
-    overrides: {"<idx>": "keep"|"drop"} ที่ผู้ใช้แก้เอง → ใช้กับ intervals/timing"""
+    overrides: {"<idx>": "keep"|"drop"} ที่ผู้ใช้แก้เอง → ใช้กับ intervals/timing
+    decisions: ผลตัดสินของ AI (โหมดไม่มีสคริปต์) — None = ตัดแค่ filler"""
     script = Script.parse(script_text)
-    kept = select_takes(chunks, script, params.min_score)
+    if not script and decisions is not None:
+        kept = apply_decisions(chunks, decisions)
+    else:
+        kept = select_takes(chunks, script, params.min_score)
     warns = coverage_warnings(kept, script)
 
     ov = overrides or {}

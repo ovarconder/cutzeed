@@ -1,0 +1,140 @@
+"""โหมดไม่มีสคริปต์ด้วย LLM — ใช้ client ปลอม ไม่เรียก API จริง"""
+
+import json
+from contextlib import contextmanager
+from types import SimpleNamespace
+
+import pytest
+
+from conftest import fixture
+from cutzeed_worker.chunk import Chunk
+from cutzeed_worker.llm import LLMError, decide_takes
+from cutzeed_worker.llm_takes import apply_decisions, build_user_prompt, candidates
+from cutzeed_worker.pipeline import Params, analyze, load_transcript
+
+
+def chunk(idx, s, e, text):
+    return Chunk(idx, s, e, text, [])
+
+
+def sample():
+    return [chunk(0, 0.5, 2.0, "สวัสดีครับวันนี้จะมารีวิว"),
+            chunk(1, 2.5, 3.0, "เอ่อ"),
+            chunk(2, 3.5, 6.0, "สวัสดีครับ วันนี้จะมารีวิวครีมตัวใหม่"),
+            chunk(3, 6.5, 7.5, "เดี๋ยวพูดใหม่"),
+            chunk(4, 8.0, 11.0, "ทาแล้วหน้าใสขึ้นจริง")]
+
+
+class FakeClient:
+    """เลียนแบบ client.beta.messages.stream(...) → get_final_message()"""
+
+    def __init__(self, decisions=None, stop_reason="end_turn"):
+        self.calls = []
+        self.decisions, self.stop_reason = decisions or [], stop_reason
+        self.beta = SimpleNamespace(messages=SimpleNamespace(stream=self._stream))
+
+    @contextmanager
+    def _stream(self, **kw):
+        self.calls.append(kw)
+        text = json.dumps({"decisions": self.decisions}, ensure_ascii=False)
+        msg = SimpleNamespace(stop_reason=self.stop_reason, model=kw["model"],
+                              content=[SimpleNamespace(type="text", text=text)],
+                              usage=SimpleNamespace(input_tokens=100, output_tokens=50))
+        yield SimpleNamespace(get_final_message=lambda: msg)
+
+
+DECISIONS = [
+    {"idx": 0, "action": "drop", "category": "retake", "reason": "เทคเก่า → ใช้ท่อน #2 แทน"},
+    {"idx": 2, "action": "keep", "category": "keep", "reason": ""},
+    {"idx": 3, "action": "drop", "category": "off_script", "reason": "คุยกับตัวเอง"},
+    {"idx": 4, "action": "keep", "category": "keep", "reason": ""},
+]
+
+
+def test_prompt_skips_filler_chunks():
+    cands = candidates(sample())
+    assert [c.idx for c in cands] == [0, 2, 3, 4]
+    p = build_user_prompt(cands)
+    assert "#2 [3.50-6.00] สวัสดีครับ วันนี้จะมารีวิวครีมตัวใหม่" in p
+    assert "เอ่อ" not in p
+
+
+def test_apply_decisions():
+    chunks = sample()
+    kept = apply_decisions(chunks, DECISIONS)
+    assert [c.idx for c in kept] == [2, 4]
+    assert all(c.span == (0, 0) for c in kept)
+    assert (chunks[0].category, chunks[0].reason) == ("retake", "เทคเก่า → ใช้ท่อน #2 แทน")
+    assert chunks[1].category == "filler"                 # filler ทิ้งเองโดยไม่ต้องถาม AI
+    assert chunks[3].category == "off_script"
+
+
+def test_apply_decisions_keeps_when_unsure():
+    chunks = sample()
+    bad = [{"idx": 0, "action": "drop", "category": "อะไรก็ไม่รู้", "reason": "x"},
+           {"idx": "2", "action": "drop", "category": "retake"},   # idx ไม่ใช่ตัวเลข
+           "ขยะ"]
+    kept = apply_decisions(chunks, bad)
+    assert [c.idx for c in kept] == [0, 2, 3, 4]           # ตอบผิดรูปแบบ/ไม่ตอบ → เก็บไว้
+    assert chunks[2].reason == "AI ไม่ได้ตัดสินท่อนนี้ → เก็บไว้"
+
+
+def test_analyze_with_decisions_cuts_dropped_chunks():
+    chunks, duration = load_transcript(fixture("tomorrowland.asr.json"))
+    dropped = {0, 1, 2, 5, 6}
+    decisions = [{"idx": c.idx, "action": "drop" if c.idx in dropped else "keep",
+                  "category": "retake" if c.idx in dropped else "keep", "reason": "ทดสอบ"}
+                 for c in chunks]
+    res = analyze(chunks, duration, "", Params(), decisions=decisions)
+    base = analyze(chunks, duration, "", Params())
+    assert {c["idx"] for c in res["chunks"] if c["action"] == "drop"} >= dropped
+    assert res["kept_seconds"] < base["kept_seconds"]
+    texts = {s["text"] for s in res["timing"]["subtitles"]}
+    assert not texts & {chunks[i].text.strip() for i in dropped}
+
+
+def test_decide_takes_calls_once_then_uses_cache(tmp_path):
+    cache = str(tmp_path / "x_llm.json")
+    fake = FakeClient(DECISIONS)
+    assert decide_takes(sample(), cache, "claude-opus-5-5", client=fake, log=lambda m: None) == DECISIONS
+    kw = fake.calls[0]
+    assert kw["model"] == "claude-opus-5-5"
+    assert kw["fallbacks"] == "default"
+    assert kw["output_config"]["format"]["type"] == "json_schema"
+    assert "เอ่อ" not in kw["messages"][0]["content"]
+
+    decide_takes(sample(), cache, "claude-opus-5-5", client=fake, log=lambda m: None)
+    assert len(fake.calls) == 1                             # รอบสองใช้ cache
+
+    changed = sample()
+    changed[4].text = "ทาแล้วผิวนุ่มขึ้น"
+    decide_takes(changed, cache, "claude-opus-5-5", client=fake, log=lambda m: None)
+    assert len(fake.calls) == 2                             # transcript เปลี่ยน → ถามใหม่
+
+
+def test_decide_takes_model_from_env_and_no_fallback_for_haiku(tmp_path, monkeypatch):
+    monkeypatch.setenv("LLM_MODEL", "claude-haiku-5-5")
+    fake = FakeClient(DECISIONS)
+    decide_takes(sample(), str(tmp_path / "c.json"), client=fake, log=lambda m: None)
+    assert fake.calls[0]["model"] == "claude-haiku-5-5"
+    assert "fallbacks" not in fake.calls[0]
+
+
+def test_decide_takes_missing_key_raises_llm_error(tmp_path):
+    class NoKey(FakeClient):
+        @contextmanager
+        def _stream(self, **kw):
+            raise TypeError('"Could not resolve authentication method. Expected one of api_key"')
+            yield
+
+    with pytest.raises(LLMError, match="API key"):
+        decide_takes(sample(), str(tmp_path / "c.json"), "claude-opus-5-5",
+                     client=NoKey(), log=lambda m: None)
+
+
+def test_decide_takes_refusal_raises_and_does_not_cache(tmp_path):
+    cache = tmp_path / "c.json"
+    with pytest.raises(LLMError):
+        decide_takes(sample(), str(cache), "claude-opus-5-5",
+                     client=FakeClient(stop_reason="refusal"), log=lambda m: None)
+    assert not cache.exists()

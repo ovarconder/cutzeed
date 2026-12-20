@@ -5,12 +5,13 @@
 cd worker
 uv run --extra mlx cutzeed-cut ../samples/voice.m4a ../samples/script.txt          # render + รายงาน
 uv run --extra mlx cutzeed-cut ../samples/clip.mp4 ../samples/script.txt --dry-run # รายงานอย่างเดียว
-uv run --extra mlx cutzeed-cut ../samples/clip.mp4                                 # ไม่มีสคริปต์: ตัดแค่ช่วงเงียบ/เอ่อ
+uv run --extra mlx cutzeed-cut ../samples/clip.mp4                                 # ไม่มีสคริปต์: AI ตัดสินเทคซ้ำ (ต้องมี ANTHROPIC_API_KEY ใน .env)
+uv run --extra mlx cutzeed-cut ../samples/clip.mp4 --no-llm                        # ไม่มีสคริปต์ + ไม่ใช้ AI: ตัดแค่ช่วงเงียบ/เอ่อ
 uv run --extra editor --extra mlx cutzeed-editor                                   # หน้าแก้ไข http://localhost:5555
 ```
 (Mac ชิป M ใช้ `--extra mlx`, เครื่องอื่นใช้ `--extra faster`)
 ผลลัพธ์ข้างไฟล์ต้นฉบับ: `_cut.mp4|wav`, `_report.txt`, `_cuts.json`, `_transcript.json` (cache),
-`_timing.json`, `.srt`, `_durations.txt` (ถ้าสคริปต์มีเลขหน้า)
+`_timing.json`, `.srt`, `_durations.txt` (ถ้าสคริปต์มีเลขหน้า), `_llm.json` (cache ผลตัดสินของ AI, โหมดไม่มีสคริปต์)
 
 ## วิธีพากย์ให้ได้ผลดี
 - พูดผิดตรงไหน หยุด เงียบ 1–2 วิ แล้วพูดประโยคนั้นใหม่ตั้งแต่ต้น
@@ -59,8 +60,12 @@ Tomorrowland = ทะ-มอ-โร-แลนด์
 | filler | drop | เอ่อ/อ่า หรือว่าง |
 
 ## งานถัดไปของเฟสนี้
-1. **โหมดไม่มีสคริปต์ด้วย LLM** — ส่ง transcript รายท่อน (เวลา + ข้อความ) ให้ LLM ตอบ JSON:
-   `[{idx, action: keep|drop, category, reason}]` → ใช้ขั้น 7–9 เดิม; cache ผล; model id จาก env `LLM_MODEL`
+1. **โหมดไม่มีสคริปต์ด้วย LLM** — เอนจิน + CLI เสร็จแล้ว (`llm_takes.py` pure, `llm.py` เรียก API + cache `_llm.json`)
+   ส่ง transcript รายท่อน (เวลา + ข้อความ) ให้ Claude ตอบ JSON `{decisions: [{idx, action, category, reason}]}`
+   (structured output) → ใช้ขั้น 7–9 เดิม; model จาก `--llm-model` / env `LLM_MODEL` (ค่าเริ่ม claude-opus-5-5);
+   AI ใช้ไม่ได้ → ตัดแค่ filler; ท่อนที่ AI ไม่ตอบ → เก็บไว้
+   - [ ] ทดสอบกับคลิปจริงที่ไม่มีสคริปต์ + ปรับ prompt
+   - [ ] ต่อเข้า editor (ปุ่มให้ AI ตัดสิน, แสดงเหตุผล)
 2. เทคเสียที่พูดใหม่ทันทีโดยไม่หยุด — หาประโยคซ้ำภายในท่อนเดียวจากเวลารายคำ
 3. ตัด เอ่อ/อ่า กลางท่อน (ระวัง "เออ" ที่แปลว่าใช่)
 4. export FCPXML

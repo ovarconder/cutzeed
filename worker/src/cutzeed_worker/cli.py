@@ -6,10 +6,32 @@ import argparse
 import json
 import os
 
+import anthropic
+from dotenv import find_dotenv, load_dotenv
+
 from .asr import Transcriber
 from .audio import has_video
+from .llm import DEFAULT_MODEL, LLMError, decide_takes
 from .pipeline import Params, analyze, get_chunks, report_text, write_timing_files
 from .render import render
+
+
+def llm_decisions(chunks, cache_path: str, model: str | None):
+    """เรียก AI ตัดสินเทค; ใช้ไม่ได้ → None (กลับไปตัดแค่ filler) พร้อมบอกเหตุผล"""
+    try:
+        return decide_takes(chunks, cache_path, model)
+    except anthropic.AuthenticationError:
+        print("⚠ API key ใช้ไม่ได้ — เช็ค ANTHROPIC_API_KEY ใน .env")
+    except anthropic.RateLimitError:
+        print("⚠ เรียก AI ถี่เกินไป (rate limit) — รอสักครู่แล้วลองใหม่")
+    except anthropic.APIStatusError as e:
+        print(f"⚠ AI ตอบกลับผิดพลาด ({e.status_code}): {e.message}")
+    except anthropic.APIConnectionError:
+        print("⚠ ต่อ AI ไม่ได้ — เช็คอินเทอร์เน็ต")
+    except (LLMError, anthropic.AnthropicError) as e:
+        print(f"⚠ ใช้ AI ไม่ได้: {e}")
+    print("  → ตัดแค่ช่วงเงียบ/เอ่อ แทน")
+    return None
 
 
 def main(argv=None):
@@ -30,7 +52,12 @@ def main(argv=None):
     ap.add_argument("--audio-only", action="store_true", help="ถึงเป็นวิดีโอก็ออกเป็นเสียงอย่างเดียว")
     ap.add_argument("--retranscribe", action="store_true", help="ไม่ใช้ cache ถอดเสียงใหม่")
     ap.add_argument("--dry-run", action="store_true", help="ทำรายงานอย่างเดียว ไม่ render")
+    ap.add_argument("--no-llm", action="store_true",
+                    help="ไม่มีสคริปต์ก็ไม่ใช้ AI (ตัดแค่ช่วงเงียบกับ เอ่อ/อ่า)")
+    ap.add_argument("--llm-model", default=None,
+                    help=f"รุ่น Claude ที่ใช้ตัดสินเทค (ค่าเริ่ม: env LLM_MODEL หรือ {DEFAULT_MODEL})")
     args = ap.parse_args(argv)
+    load_dotenv(find_dotenv(usecwd=True))     # ANTHROPIC_API_KEY / LLM_MODEL จาก .env
 
     inp = os.path.abspath(args.input)
     base = os.path.splitext(os.path.basename(inp))[0]
@@ -47,8 +74,15 @@ def main(argv=None):
     chunks, duration = get_chunks(inp, p("_transcript.json"), params,
                                   lambda: Transcriber(args.backend, args.model),
                                   retranscribe=args.retranscribe)
-    print("[3/3] เทียบกับสคริปต์ + เลือกเทค")
-    res = analyze(chunks, duration, script_text, params)
+    decisions = None
+    if script_text.strip():
+        print("[3/3] เทียบกับสคริปต์ + เลือกเทค")
+    elif args.no_llm:
+        print("[3/3] ไม่มีสคริปต์ + ปิด AI → ตัดแค่ช่วงเงียบ/เอ่อ")
+    else:
+        print("[3/3] ไม่มีสคริปต์ → ให้ AI ตัดสินเทคซ้ำ")
+        decisions = llm_decisions(chunks, p("_llm.json"), args.llm_model)
+    res = analyze(chunks, duration, script_text, params, decisions=decisions)
     report = report_text(os.path.basename(inp), res)
     print("\n" + report)
     with open(p("_report.txt"), "w", encoding="utf-8") as f:

@@ -1,0 +1,36 @@
+"""รวมเศษจาก Whisper เป็นคำไทย (pure)
+
+Whisper ส่งภาษาไทยมาเป็นเศษตัวอักษร เช่น "เลื่อน" → 'เล','ื่','อน' ไม่ใช่คำ
+ถ้าตัดตามรอยต่อของเศษ จุดตัดอาจอยู่กลางคำ → ใช้ PyThaiNLP แบ่งคำใหม่ แล้วให้เวลาจากเศษที่ประกอบเป็นคำนั้น
+"""
+
+from __future__ import annotations
+
+try:
+    from pythainlp.tokenize import word_tokenize as _tokenize
+except ImportError:          # ไม่มี pythainlp → ใช้เศษเดิม
+    _tokenize = None
+
+
+def group_words(tokens: list) -> list[list]:
+    """[[start, end, เศษ], ...] → [[start, end, คำ], ...] (ไม่รวมช่องว่าง)
+    เวลาของแต่ละตัวอักษรเฉลี่ยตามสัดส่วนภายในเศษ; คำเริ่ม = เวลาตัวแรก, คำจบ = เวลาตัวสุดท้าย"""
+    if not tokens or _tokenize is None:
+        return [list(t) for t in tokens]
+    chars, spans = [], []
+    for ws, we, w in tokens:
+        n = max(1, len(w))
+        for k, ch in enumerate(w):
+            chars.append(ch)
+            spans.append((ws + (we - ws) * k / n, ws + (we - ws) * (k + 1) / n))
+    text = "".join(chars)
+    pieces = _tokenize(text, engine="newmm", keep_whitespace=True)
+    if "".join(pieces) != text:                    # แบ่งแล้วต่อกลับไม่ได้ → ใช้เศษเดิม
+        return [list(t) for t in tokens]
+    out, pos = [], 0
+    for p in pieces:
+        a, b = pos, pos + len(p)
+        pos = b
+        if p.strip():
+            out.append([round(spans[a][0], 3), round(spans[b - 1][1], 3), p.strip()])
+    return out

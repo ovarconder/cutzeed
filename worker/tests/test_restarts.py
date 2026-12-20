@@ -65,3 +65,40 @@ def test_short_stutter_is_not_cut():
     chunks = [chunk_from_words(0, words)]
     select_takes(chunks, script, 60)
     assert chunks[0].inner_cuts == [] and chunks[0].category == "keep"
+
+
+def to_pieces(words, size=2):
+    """จำลองแบบ Whisper: หั่นคำไทยเป็นเศษ 2 ตัวอักษร เวลาเฉลี่ยตามสัดส่วน"""
+    out = []
+    for s, e, w in words:
+        parts = [w[i:i + size] for i in range(0, len(w), size)]
+        for k, p in enumerate(parts):
+            out.append((round(s + (e - s) * k / len(parts), 3),
+                        round(s + (e - s) * (k + 1) / len(parts), 3), p))
+    return out
+
+
+def test_group_words_from_whisper_pieces():
+    from cutzeed_worker.words import group_words
+    toks = [[0.0, 0.1, "เล"], [0.1, 0.2, "ื่"], [0.2, 0.3, "อน"],
+            [0.3, 0.4, "ฟ"], [0.4, 0.5, "ี"], [0.5, 0.6, "ด"]]
+    assert group_words(toks) == [[0.0, 0.3, "เลื่อน"], [0.3, 0.6, "ฟีด"]]
+
+
+def test_restart_with_whisper_pieces():
+    """ข้อมูลจริงจาก Whisper เป็นเศษ → ยังจับเทคเสียกลางท่อนได้ และตัดที่รอยต่อคำ"""
+    words = [(0.5, 1.0, "สวัสดีครับ")] + RESTART
+    script = Script.parse("สวัสดีครับ วันนี้จะมารีวิวเซรั่มตัวใหม่ของแบรนด์เรา")
+    chunks = [chunk_from_words(0, to_pieces(words))]
+    select_takes(chunks, script, 60)
+    assert chunks[0].inner_cuts == [(1.0, 2.56)]
+
+
+def test_head_filler_from_whisper_pieces_is_trimmed():
+    """ "เอ่อ" มาเป็นเศษ ('เอ่','อ') → ต้องรวมเป็นคำก่อนถึงจะรู้ว่าเป็น filler (ก่อนแก้ ไม่ถูกตัด)"""
+    script = Script.parse("วันนี้จะมารีวิวเซรั่มตัวใหม่ของแบรนด์เรา")
+    words = [(0.5, 1.1, "เอ่อ"), (1.3, 1.7, "วันนี้"), (1.7, 2.0, "จะมา"), (2.0, 2.4, "รีวิว"),
+             (2.4, 2.9, "เซรั่ม"), (2.9, 3.5, "ตัวใหม่"), (3.5, 3.9, "ของ"), (3.9, 4.5, "แบรนด์เรา")]
+    chunks = [chunk_from_words(0, to_pieces(words))]
+    select_takes(chunks, script, 60)
+    assert chunks[0].speech_start == 1.3

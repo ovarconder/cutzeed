@@ -11,6 +11,7 @@ from rapidfuzz import fuzz
 from .chunk import Chunk
 from .restarts import apply_restarts
 from .script import Script, norm
+from .words import group_words
 
 FILLERS = {"เอ่อ", "เออ", "อ่า", "อ้า", "อืม", "อึม", "เอิ่ม", "อ่ะ", "เอ้อ", "อา"}
 FILLER_REASON = "เสียง filler (เอ่อ/อ่า) หรือว่าง"
@@ -28,7 +29,8 @@ def prepare_chunk(c: Chunk, script: Script | None = None):
             merged[-1] = [merged[-1][0], we, merged[-1][2] + w]
         else:
             merged.append([ws, we, w])
-    words = [w for w in merged if n(w[2])]
+    # Whisper ส่งภาษาไทยมาเป็นเศษตัวอักษร → รวมเป็นคำ (จุดตัดกลางท่อน/ตัด filler ต้องลงที่รอยต่อคำ)
+    words = [w for w in group_words(merged) if n(w[2])]
     if words:
         lo, hi = 0, len(words)
         while lo < hi and n(words[lo][2]) in FILLERS:
@@ -39,9 +41,13 @@ def prepare_chunk(c: Chunk, script: Script | None = None):
             c.speech_start = max(c.start, words[lo][0])
         if hi < len(words) and lo < hi:
             c.speech_end = min(c.end, words[hi - 1][1])
+        # เวลารายตัวอักษรคิดจากเศษของ Whisper (ละเอียดกว่าเฉลี่ยทั้งคำ) เฉพาะเศษที่อยู่ในช่วงคำที่เก็บ
+        t0, t1 = (words[lo][0], words[hi - 1][1]) if lo < hi else (0.0, -1.0)  # ว่าง = มีแต่ filler
         chars, times = [], []
-        for ws, we, w in words[lo:hi]:
+        for ws, we, w in merged:
             wn = n(w)
+            if not wn or not (t0 - 1e-3 <= (ws + we) / 2 <= t1 + 1e-3):
+                continue
             for k, ch in enumerate(wn):
                 chars.append(ch)
                 times.append(ws + (we - ws) * k / max(1, len(wn)))

@@ -1,0 +1,13 @@
+.env
+.cache/
+samples/*
+!samples/.gitkeep
+out/
+**/__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.DS_Store
+*_transcript.json
+*_cut.mp4
+*_cut.wav

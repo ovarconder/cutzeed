@@ -95,7 +95,8 @@ def test_llm_button_uses_ai_decisions_then_cache(noscript, monkeypatch):
     fake = FakeClient(decisions)
     real = s.decide_takes
     monkeypatch.setattr(s, "decide_takes",
-                        lambda chunks, path: real(chunks, path, client=fake, log=lambda m: None))
+                        lambda chunks, path, progress=None:
+                        real(chunks, path, client=fake, log=lambda m: None, progress=progress))
     c = TestClient(s.app)
 
     before = c.get(f"/api/projects/{PID}").json()["analysis"]
@@ -120,7 +121,7 @@ def test_llm_button_rejected_when_script_exists(project):
 
 
 def test_llm_button_error_message(noscript, monkeypatch):
-    def boom(chunks, path):
+    def boom(chunks, path, progress=None):
         raise s.LLMError("ไม่พบ API key — ใส่ ANTHROPIC_API_KEY ใน .env")
     monkeypatch.setattr(s, "decide_takes", boom)
     r = TestClient(s.app).post(f"/api/projects/{PID}/llm")
@@ -139,7 +140,7 @@ def test_llm_fix_button_then_manual_edit(noscript, monkeypatch):
     d = json.load(open(fixture("tomorrowland.llm_fix_v1.json"), encoding="utf-8"))
     fake = FakeFixClient(d["fixes"])
     real = s.fix_subtitles
-    monkeypatch.setattr(s, "fix_subtitles", lambda chunks, ctx, path:
+    monkeypatch.setattr(s, "fix_subtitles", lambda chunks, ctx, path, progress=None:
                         real(chunks, ctx, path, client=fake, log=lambda m: None))
     c = TestClient(s.app)
     before = c.get(f"/api/projects/{PID}").json()["analysis"]
@@ -185,3 +186,22 @@ def test_job_view_reports_steps_and_eta(monkeypatch):
     assert (v["sec_done"], v["sec_total"], v["elapsed"]) == (10.0, 40.0, 100)
     assert v["eta"] == 30                     # 10 วิ ต่อเสียง 10 วิ → เหลือเสียง 30 วิ ≈ 30 วิ
     assert s.job_view({**job, "done": 1})["eta"] is None      # ข้อมูลน้อยไป ยังไม่เดา
+
+
+def test_ai_status_while_running(noscript, monkeypatch):
+    """ระหว่าง AI ทำงาน หน้าเว็บถาม /ai ได้: ขั้นตอน + ตอบไปกี่ท่อนจากทั้งหมด"""
+    seen = []
+    c = TestClient(s.app)
+
+    def fake(chunks, path, progress=None):
+        progress(0, 20)
+        seen.append(c.get(f"/api/projects/{PID}/ai").json())
+        progress(7, 20)
+        seen.append(c.get(f"/api/projects/{PID}/ai").json())
+        return []
+    monkeypatch.setattr(s, "decide_takes", fake)
+    assert c.get(f"/api/projects/{PID}/ai").json() == {"running": False}
+    assert c.post(f"/api/projects/{PID}/llm").status_code == 200
+    assert (seen[0]["stage"], seen[0]["total"]) == ("thinking", 20)
+    assert (seen[1]["stage"], seen[1]["done"], seen[1]["kind"]) == ("writing", 7, "takes")
+    assert c.get(f"/api/projects/{PID}/ai").json() == {"running": False}   # จบแล้วล้าง

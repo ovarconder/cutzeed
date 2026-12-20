@@ -210,3 +210,25 @@ def test_trimmed_chunk_subtitle_only_kept_part():
     assert kept_text(c, "ก็อยู่ด้านซ้าย ถึงร้านแล้ว ช่วงนี้มีโปร") == "ก็อยู่ด้านซ้าย ถึงร้านแล้ว"   # ข้อความที่แก้แล้ว
     c.cut_end = None
     assert kept_text(c, c.text) == c.text
+
+
+def test_call_json_reports_items_while_streaming():
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+    from cutzeed_worker.llm import _call_json
+    text = '{"decisions": [{"idx": 0, "action": "keep"}, {"idx": 1, "action": "drop"}]}'
+
+    class StreamClient:
+        def __init__(self):
+            self.beta = SimpleNamespace(messages=SimpleNamespace(stream=self._stream))
+
+        @contextmanager
+        def _stream(self, **kw):
+            msg = SimpleNamespace(stop_reason="end_turn", model=kw["model"],
+                                  content=[SimpleNamespace(type="text", text=text)],
+                                  usage=SimpleNamespace(input_tokens=1, output_tokens=1))
+            yield SimpleNamespace(text_stream=iter([text[i:i + 9] for i in range(0, len(text), 9)]),
+                                  get_final_message=lambda: msg)
+    got = []
+    data, _, _ = _call_json("s", "u", {}, "claude-haiku-5-5", StreamClient(), lambda m: None, got.append)
+    assert got == [0, 1, 2] and len(data["decisions"]) == 2

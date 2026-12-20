@@ -50,6 +50,7 @@ _jobs_lock = threading.Lock()          # กันเริ่มงาน/จ�
 JOBS: dict[str, dict] = {}             # สถานะงานที่กำลังถอดเสียง (อยู่ในหน่วยความจำ)
 CHUNKS: dict[str, tuple] = {}          # cache chunks ที่โหลดแล้ว: id → (chunks, duration)
 LLM_RUNNING: set[str] = set()          # โปรเจกต์ที่กำลังให้ AI ตัดสินอยู่ (กันกดซ้ำ)
+AI_PROGRESS: dict[str, dict] = {}      # ความคืบหน้าของ AI ที่กำลังทำ (ให้หน้าเว็บถามระหว่างรอ)
 
 
 # ----------------------------------------------------------------------------
@@ -210,6 +211,31 @@ def get_loaded_chunks(pid: str, st: dict):
     return CHUNKS[pid]
 
 
+def ai_start(pid: str, kind: str, total: int | None):
+    """จองให้ AI ทำงานกับโปรเจกต์นี้ (กันกดซ้ำ) + เริ่มนับ progress → คืน progress callback"""
+    with _jobs_lock:
+        if pid in LLM_RUNNING:
+            raise HTTPException(409, "AI กำลังทำงานกับโปรเจกต์นี้อยู่")
+        LLM_RUNNING.add(pid)
+        AI_PROGRESS[pid] = {"kind": kind, "t0": time.time(), "stage": "sending",
+                            "done": 0, "total": total}
+
+    def progress(done, total=None):
+        p = AI_PROGRESS.get(pid)
+        if p is not None:
+            p["stage"] = "writing" if done else "thinking"
+            p["done"] = done
+            if total is not None:
+                p["total"] = total
+    return progress
+
+
+def ai_end(pid: str):
+    with _jobs_lock:
+        LLM_RUNNING.discard(pid)
+        AI_PROGRESS.pop(pid, None)
+
+
 def llm_path(pid: str) -> str:
     return os.path.join(pdir(pid), "llm.json")
 
@@ -337,17 +363,13 @@ def llm_decide(pid: str):
     loaded = get_loaded_chunks(pid, st)
     if not loaded:
         raise HTTPException(409, "ยังถอดเสียงไม่เสร็จ")
-    with _jobs_lock:
-        if pid in LLM_RUNNING:
-            raise HTTPException(409, "AI กำลังตัดสินโปรเจกต์นี้อยู่")
-        LLM_RUNNING.add(pid)
+    progress = ai_start(pid, "takes", None)
     try:
-        decide_takes(loaded[0], llm_path(pid))
+        decide_takes(loaded[0], llm_path(pid), progress=progress)
     except (LLMError, anthropic.AnthropicError) as e:
         raise HTTPException(502, friendly_error(e))
     finally:
-        with _jobs_lock:
-            LLM_RUNNING.discard(pid)
+        ai_end(pid)
     st = load_state(pid)
     st["overrides"] = {}
     save_state(pid, st)
@@ -370,17 +392,13 @@ def llm_fix(pid: str, req: FixReq):
     context = req.context.strip()[:4000]
     st["context"] = context
     save_state(pid, st)
-    with _jobs_lock:
-        if pid in LLM_RUNNING:
-            raise HTTPException(409, "AI กำลังทำงานกับโปรเจกต์นี้อยู่")
-        LLM_RUNNING.add(pid)
+    progress = ai_start(pid, "fix", None)
     try:
-        fix_subtitles(loaded[0], context, fix_path(pid))
+        fix_subtitles(loaded[0], context, fix_path(pid), progress=progress)
     except (LLMError, anthropic.AnthropicError) as e:
         raise HTTPException(502, friendly_error(e))
     finally:
-        with _jobs_lock:
-            LLM_RUNNING.discard(pid)
+        ai_end(pid)
     return get_project(pid)
 
 
@@ -408,6 +426,16 @@ def set_subtitle(pid: str, req: SubtitleReq):
     res = analysis_for(pid, st)
     return {"chunk": next(c for c in res["chunks"] if c["idx"] == req.idx),
             "timing": res["timing"]}
+
+
+@app.get("/api/projects/{pid}/ai")
+def ai_status(pid: str):
+    """ความคืบหน้าของ AI (หน้าเว็บถามทุกครึ่งวินาทีระหว่างรอ)"""
+    p = AI_PROGRESS.get(pid)
+    if p is None:
+        return {"running": False}
+    return {"running": True, "kind": p["kind"], "stage": p["stage"], "done": p["done"],
+            "total": p["total"], "elapsed": round(time.time() - p["t0"], 1)}
 
 
 @app.post("/api/projects/{pid}/retranscribe")

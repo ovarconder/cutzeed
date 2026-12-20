@@ -401,11 +401,33 @@ function setAnalysis(a, ov){
     + ` · กด ✎ ที่ท่อนเพื่อแก้ซับเอง${nUser ? ` (แก้เองแล้ว ${nUser} ท่อน)` : ""}`;
   renderTranscript(); renderSide(); drawTimeline();
 }
+// ระหว่างรอ AI: ถาม /ai ทุกครึ่งวินาที แล้วแสดงขั้นตอน + จำนวนท่อนที่ตอบแล้ว + เวลาที่ใช้
+async function withAiProgress(title, run){
+  let alive = true;
+  const show = p => {
+    const t = p && p.running ? p.elapsed : 0;
+    let line = "กำลังส่งข้อมูลให้ AI…";
+    if (p && p.running){
+      if (p.stage === "thinking") line = "AI กำลังอ่านและคิด… (ช่วงนี้ยังไม่เห็นคำตอบ เป็นปกติ)";
+      else if (p.stage === "writing") line = p.total
+        ? `AI ตอบแล้ว ${p.done} / ${p.total} ท่อน` : `AI แก้ไปแล้ว ${p.done} ท่อน`;
+    }
+    const pct = p && p.total ? Math.min(100, p.done / p.total * 100) : 0;
+    toast(`${title}<br><span style="color:var(--dim)">${line} · ${dur(t)}</span>` +
+          (pct ? `<div class="bar" style="width:100%;margin-top:6px"><i style="width:${pct}%"></i></div>` : ""), 0);
+  };
+  show(null);
+  (async () => { while (alive) {
+    try { const p = await api(`/api/projects/${pid}/ai`); if (alive) show(p); } catch {}
+    await new Promise(r => setTimeout(r, 500));
+  } })();
+  try { return await run(); } finally { alive = false; }
+}
 $("fixBtn").onclick = async () => {
   const btn = $("fixBtn"); btn.disabled = true;
-  toast("✎ AI กำลังแก้คำผิดในซับ… (ประมาณ 10–60 วิ)", 0);
   try {
-    const r = await jpost(`/api/projects/${pid}/llm_fix`, {context: $("ctxIn").value});
+    const r = await withAiProgress("✎ AI กำลังแก้คำผิดในซับ",
+      () => jpost(`/api/projects/${pid}/llm_fix`, {context: $("ctxIn").value}));
     state = r.state; setAnalysis(r.analysis, overrides);
     toast(`AI แก้ซับแล้ว ✓ ${r.analysis.llm.n_fixed} ท่อน`);
   } catch(e) { toast("AI แก้ซับไม่สำเร็จ: " + escapeHtml(e.message), 0); }
@@ -414,9 +436,8 @@ $("fixBtn").onclick = async () => {
 $("llmBtn").onclick = async () => {
   if (Object.keys(overrides).length && !confirm("ที่แก้เองไว้จะถูกล้าง ต่อไหม?")) return;
   const btn = $("llmBtn"); btn.disabled = true;
-  toast("🤖 AI กำลังอ่าน transcript และตัดสินเทค… (ประมาณ 10–60 วิ)", 0);
   try {
-    const r = await jpost(`/api/projects/${pid}/llm`, {});
+    const r = await withAiProgress("🤖 AI กำลังตัดสินเทคซ้ำ", () => jpost(`/api/projects/${pid}/llm`, {}));
     state = r.state; setAnalysis(r.analysis, state.overrides);
     const n = r.analysis.chunks.filter(c => c.action === "drop").length;
     toast(`AI ตัดสินแล้ว ✓ ตัดออก ${n} ท่อน`);

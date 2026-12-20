@@ -54,8 +54,10 @@ def _read_cache(cache_path: str, key: dict, field: str = "decisions"):
     return cache.get(field) if cache.get("key") == key else None
 
 
-def _call_json(system: str, user: str, schema: dict, model: str, client, log) -> tuple:
-    """เรียก Claude แบบ structured output → (dict ที่ parse แล้ว, ชื่อรุ่นที่ตอบ, token)"""
+def _call_json(system: str, user: str, schema: dict, model: str, client, log,
+               progress=None) -> tuple:
+    """เรียก Claude แบบ structured output → (dict ที่ parse แล้ว, ชื่อรุ่นที่ตอบ, token)
+    progress(n): ระหว่าง AI เขียนคำตอบ แจ้งจำนวนรายการ ({"idx": ...}) ที่ตอบมาแล้ว"""
     if client is None:
         import anthropic
         client = anthropic.Anthropic()
@@ -71,6 +73,15 @@ def _call_json(system: str, user: str, schema: dict, model: str, client, log) ->
             output_config={"format": {"type": "json_schema", "schema": schema}},
             **extra,
         ) as stream:
+            if progress and hasattr(stream, "text_stream"):
+                progress(0)
+                text_so_far, n = "", 0
+                for piece in stream.text_stream:
+                    text_so_far += piece
+                    m = text_so_far.count('"idx"')
+                    if m != n:
+                        n = m
+                        progress(n)
             resp = stream.get_final_message()
     except TypeError as e:
         # SDK โยน TypeError เมื่อไม่มี credential เลย (ไม่ได้ตั้ง ANTHROPIC_API_KEY)
@@ -122,7 +133,7 @@ def cached_decisions(chunks: list[Chunk], cache_path: str,
 
 
 def decide_takes(chunks: list[Chunk], cache_path: str, model: str | None = None,
-                 client=None, log=print) -> list[dict]:
+                 client=None, log=print, progress=None) -> list[dict]:
     """ส่ง transcript ให้ Claude → [{idx, action, category, reason, replaced_by}] (ใช้ cache ถ้า input เดิม)
     client: ใส่ตัวปลอมตอน test ได้; None = anthropic.Anthropic() (อ่าน ANTHROPIC_API_KEY)"""
     prep = _prepare(chunks, model)
@@ -135,7 +146,7 @@ def decide_takes(chunks: list[Chunk], cache_path: str, model: str | None = None,
         return cached
     log(f"[AI] ให้ {key['model']} ตัดสินเทค {len(cands)} ท่อน")
     data, served, tokens = _call_json(SYSTEM_PROMPT, user, DECISION_SCHEMA, key["model"],
-                                      client, log)
+                                      client, log, progress and (lambda n: progress(n, len(cands))))
     if not isinstance(data, dict) or not isinstance(data.get("decisions"), list):
         raise LLMError("อ่านคำตอบของ AI ไม่ได้: ไม่มี decisions")
     _write_cache(cache_path, key, "decisions", data["decisions"], served, tokens)
@@ -157,7 +168,7 @@ def cached_fixes(chunks: list[Chunk], context: str, cache_path: str,
 
 
 def fix_subtitles(chunks: list[Chunk], context: str, cache_path: str, model: str | None = None,
-                  client=None, log=print) -> list[dict]:
+                  client=None, log=print, progress=None) -> list[dict]:
     """ให้ Claude แก้คำที่ถอดเสียงผิด → [{idx, text}] (คำตอบดิบ — กรองด้วย llm_fix.accept_fixes)"""
     if not any(c.text.strip() for c in chunks):
         return []
@@ -168,7 +179,7 @@ def fix_subtitles(chunks: list[Chunk], context: str, cache_path: str, model: str
         return cached
     log(f"[AI] ให้ {key['model']} แก้คำผิดในซับ")
     data, served, tokens = _call_json(FIX_SYSTEM_PROMPT, user, FIX_SCHEMA, key["model"],
-                                      client, log)
+                                      client, log, progress and (lambda n: progress(n, None)))
     if not isinstance(data, dict) or not isinstance(data.get("fixes"), list):
         raise LLMError("อ่านคำตอบของ AI ไม่ได้: ไม่มี fixes")
     _write_cache(cache_path, key, "fixes", data["fixes"], served, tokens)

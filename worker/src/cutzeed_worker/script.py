@@ -15,11 +15,17 @@ _KEEP = re.compile(r"[^\u0E00-\u0E7Fa-z0-9]")
 MIN_PHRASE = 10              # วลีสั้นกว่านี้ (ตัวอักษรหลัง normalize) รวมกับวลีถัดไป
 
 
+_NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")      # จุดต้องมีเลขตามหลังถึงเป็นทศนิยม
+
+
 def _num_to_words(m: re.Match) -> str:
-    n = int(m.group(0).replace(",", ""))
+    whole, _, frac = m.group(0).replace(",", "").partition(".")
+    n = int(whole)
     w = _num2th(n)
     if n >= 100 and w.startswith("หนึ่ง"):   # 114 → "ร้อยสิบสี่" แบบที่พูดจริง
         w = w[len("หนึ่ง"):]
+    if frac:                                 # 1.25 → "หนึ่งจุดสองห้า" (หลังจุดอ่านทีละหลัก)
+        w += "จุด" + "".join(_num2th(int(d)) for d in frac)
     return w
 
 
@@ -29,7 +35,7 @@ def norm(text: str, readings: dict[str, str] | None = None) -> str:
     if readings:
         text = re.sub(r"[a-z][a-z'\-]*", lambda m: readings.get(m.group(0), m.group(0)), text)
     if _num2th:
-        text = re.sub(r"\d[\d,]*", _num_to_words, text)
+        text = _NUM.sub(_num_to_words, text)
     return _KEEP.sub("", text)
 
 

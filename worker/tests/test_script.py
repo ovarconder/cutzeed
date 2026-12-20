@@ -8,6 +8,16 @@ def test_norm_numbers_and_readings():
     assert norm("เว้น วรรค, เครื่องหมาย!") == "เว้นวรรคเครื่องหมาย"
 
 
+def test_norm_decimals():
+    # ทศนิยมอ่านว่า "จุด" แล้วอ่านทีละหลัก
+    assert norm("หนัก 1.5 กิโล") == "หนักหนึ่งจุดห้ากิโล"
+    assert norm("0.25") == "ศูนย์จุดสองห้า"
+    assert norm("1,299.50 บาท") == "พันสองร้อยเก้าสิบเก้าจุดห้าศูนย์บาท"
+    # จุดท้ายประโยค / จุดไข่ปลา ไม่ใช่ทศนิยม
+    assert norm("ราคา 199.") == "ราคาร้อยเก้าสิบเก้า"
+    assert norm("มี 3...") == "มีสาม"
+
+
 def test_parse_tomorrowland():
     sc = Script.parse(open(fixture("tomorrowland.script.txt"), encoding="utf-8").read())
     assert sc.readings["consciencia"] == "คอนเซียนเซีย"

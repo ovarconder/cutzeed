@@ -32,7 +32,7 @@ from ..asr import Transcriber
 from ..audio import has_video, waveform_peaks
 from ..chunk import Chunk
 from ..llm import LLMError, cached_decisions, decide_takes, friendly_error, model_name
-from ..pipeline import Params, analyze, get_chunks, write_timing_files
+from ..pipeline import Params, analyze, get_chunks, write_fcpxml, write_timing_files
 from ..render import render
 
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -384,15 +384,23 @@ def export(pid: str, req: ExportReq):
         render(media_path(pid, st), out, res["intervals"], video)
     except Exception as e:
         raise HTTPException(500, str(e))
-    files = [out] + write_timing(pid, res["timing"], f"{safe}_cut_{stamp}")
+    files = [out] + write_timing(pid, st, res, f"{safe}_cut_{stamp}")
     return {"file": fname, "url": f"/api/projects/{pid}/exports/{fname}", "path": out,
             "files": [{"name": os.path.basename(f), "url": f"/api/projects/{pid}/exports/{os.path.basename(f)}"}
                       for f in files]}
 
 
-def write_timing(pid: str, tm: dict, base: str) -> list[str]:
+def write_timing(pid: str, st: dict, res: dict, base: str) -> list[str]:
+    """ไฟล์เวลา + ซับ + FCPXML (timeline สำหรับ Final Cut Pro / DaVinci Resolve)"""
     d = os.path.join(pdir(pid), "exports")
-    return write_timing_files(lambda suf: os.path.join(d, base + suf), tm)
+    files = write_timing_files(lambda suf: os.path.join(d, base + suf), res["timing"])
+    if res["intervals"]:
+        try:
+            files.append(write_fcpxml(os.path.join(d, base + ".fcpxml"), media_path(pid, st),
+                                      res["intervals"], res["timing"], st["name"]))
+        except (RuntimeError, ValueError):
+            traceback.print_exc()          # FCPXML พังไม่ควรทำให้ export ทั้งหมดล้ม
+    return files
 
 
 class ExportTimingReq(BaseModel):
@@ -404,7 +412,7 @@ def export_timing(pid: str, req: ExportTimingReq | None = None):
     st = state_with_overrides(pid, req.overrides if req else None)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     safe = re.sub(r"[^\w\- ]", "", st["name"]).strip() or "export"
-    files = write_timing(pid, analysis_for(pid, st)["timing"], f"{safe}_{stamp}")
+    files = write_timing(pid, st, analysis_for(pid, st), f"{safe}_{stamp}")
     return {"dir": os.path.join(pdir(pid), "exports"),
             "files": [{"name": os.path.basename(f), "url": f"/api/projects/{pid}/exports/{os.path.basename(f)}"}
                       for f in files]}

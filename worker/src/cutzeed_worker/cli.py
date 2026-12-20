@@ -12,7 +12,8 @@ from dotenv import find_dotenv, load_dotenv
 from .asr import Transcriber
 from .audio import has_video
 from .llm import DEFAULT_MODEL, LLMError, decide_takes, friendly_error
-from .pipeline import Params, analyze, get_chunks, report_text, write_timing_files
+from .pipeline import (Params, analyze, get_chunks, report_text, write_fcpxml,
+                       write_timing_files)
 from .render import render
 
 
@@ -82,6 +83,11 @@ def main(argv=None):
     with open(p("_cuts.json"), "w", encoding="utf-8") as f:
         json.dump({"input": inp, **res}, f, ensure_ascii=False, indent=1)
     write_timing_files(p, res["timing"])
+    if res["intervals"]:
+        try:
+            write_fcpxml(p("_cut.fcpxml"), inp, res["intervals"], res["timing"], base)
+        except (RuntimeError, ValueError) as e:
+            print(f"⚠ เขียน FCPXML ไม่ได้: {e}")
 
     if args.dry_run or not res["intervals"]:
         if not res["intervals"]:

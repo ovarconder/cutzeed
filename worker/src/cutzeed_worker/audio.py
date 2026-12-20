@@ -20,6 +20,31 @@ def has_video(path: str) -> bool:
     return "video" in r.stdout
 
 
+def probe_media(path: str):
+    """fps / ขนาด / เสียง / ความยาว ของไฟล์ (ใช้ทำ FCPXML)"""
+    import json
+
+    from .fcpxml import MediaInfo, parse_rate
+    r = run(["ffprobe", "-v", "error", "-show_entries",
+             "stream=codec_type,width,height,r_frame_rate,sample_rate,channels:format=duration",
+             "-of", "json", path])
+    if r.returncode != 0:
+        raise RuntimeError(f"อ่านข้อมูลไฟล์ไม่ได้: {r.stderr[:500]}")
+    d = json.loads(r.stdout or "{}")
+    streams = d.get("streams", [])
+    v = next((s for s in streams if s.get("codec_type") == "video"), None)
+    a = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    info = MediaInfo(duration=float(d.get("format", {}).get("duration") or 0),
+                     has_audio=a is not None)
+    if v is not None and parse_rate(v.get("r_frame_rate")):
+        info.fps = parse_rate(v.get("r_frame_rate"))
+        info.width, info.height = int(v.get("width") or 1920), int(v.get("height") or 1080)
+    if a is not None:
+        info.sample_rate = int(a.get("sample_rate") or 48000)
+        info.channels = int(a.get("channels") or 2)
+    return info
+
+
 def load_audio(path: str) -> np.ndarray:
     """mono 16kHz float32"""
     r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", path, "-vn",

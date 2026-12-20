@@ -6,7 +6,8 @@ import json
 import os
 from dataclasses import dataclass
 
-from .audio import SR, detect_speech, load_audio
+from .audio import SR, detect_speech, load_audio, probe_media
+from .fcpxml import build_fcpxml
 from .asr import transcribe_chunks
 from .chunk import Chunk
 from .llm_takes import apply_decisions
@@ -129,5 +130,13 @@ def write_timing_files(p, tm: dict) -> list[str]:
     return files
 
 
-__all__ = ["Params", "fmt", "get_chunks", "load_transcript", "analyze", "report_text",
+def write_fcpxml(path: str, media_path: str, intervals, timing: dict, name: str) -> str:
+    """เขียน .fcpxml (Final Cut Pro / DaVinci Resolve) — อ้างไฟล์ต้นฉบับตาม path เต็ม"""
+    xml = build_fcpxml(probe_media(media_path), media_path, intervals, timing, name)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(xml)
+    return path
+
+
+__all__ = ["Params", "write_fcpxml", "fmt", "get_chunks", "load_transcript", "analyze", "report_text",
            "write_timing_files", "prepare_chunk"]

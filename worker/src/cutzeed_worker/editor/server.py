@@ -5,7 +5,7 @@ cutzeed-editor — หน้าแก้ไขแบบ local (ใช้เอ�
   uv run --extra editor --extra mlx cutzeed-editor        # แล้วเปิด http://localhost:5555
   uv run ... cutzeed-editor --port 8000 --data ~/CutZeedLocal
 
-โปรเจกต์เก็บไว้ที่ ~/RetakeCutter/projects/<id>/ (ค่าเริ่ม ใช้ร่วมกับเวอร์ชันก่อนหน้าได้)
+โปรเจกต์เก็บไว้ที่ ~/CutZeed/projects/<id>/ (ค่าเริ่ม เปลี่ยนได้ด้วย --data)
 """
 
 from __future__ import annotations
@@ -33,10 +33,10 @@ from ..pipeline import Params, analyze, get_chunks, write_timing_files
 from ..render import render
 
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
-DATA = os.path.expanduser("~/RetakeCutter")
+DATA = os.path.expanduser("~/CutZeed")
 BACKEND, MODEL = "auto", None
 
-app = FastAPI(title="Retake Cutter")
+app = FastAPI(title="CutZeed Editor")
 
 _transcriber = None
 _transcriber_lock = threading.Lock()   # ถอดเสียงทีละโปรเจกต์ (โมเดลตัวเดียว)

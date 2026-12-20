@@ -11,6 +11,7 @@
 
 **หน้าแก้ไข (UI):** ดับเบิลคลิก `start-editor.command` → เปิด http://localhost:5555
 (ครั้งแรกติดตั้ง ffmpeg, uv และโมเดล Whisper ~1.5GB ให้เอง)
+โปรเจกต์ที่สร้างใน editor เก็บไว้ที่ `~/CutZeed/projects/`
 
 **คำสั่ง:**
 ```

@@ -85,3 +85,15 @@ def accept_fixes(chunks: list[Chunk], fixes: list, context: str = "") -> dict[in
         if plausible_fix(c.text, text, context):
             out[c.idx] = text
     return out
+
+
+def subtitle_texts(chunks: list[Chunk], ai: dict[int, str],
+                   manual: dict[str, str] | None) -> dict[int, str]:
+    """ข้อความซับที่ใช้จริง: ผลของ AI แล้วทับด้วยที่ผู้ใช้แก้เอง (แก้เองชนะเสมอ)
+    manual: {"<idx>": ข้อความ} จาก state (key เป็น string เพราะเก็บเป็น JSON); "" = ไม่แสดงซับท่อนนี้"""
+    valid = {c.idx for c in chunks}
+    out = {i: t for i, t in ai.items() if i in valid}
+    for k, t in (manual or {}).items():
+        if str(k).isdigit() and int(k) in valid and isinstance(t, str):
+            out[int(k)] = " ".join(t.split())
+    return out

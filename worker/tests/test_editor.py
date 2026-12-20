@@ -131,3 +131,44 @@ def test_export_timing_without_body(project):
     r = TestClient(s.app).post(f"/api/projects/{PID}/export_timing")
     assert r.status_code == 200
     assert {f["name"].rsplit("_", 1)[-1] for f in r.json()["files"]} >= {"timing.json"}
+
+
+def test_llm_fix_button_then_manual_edit(noscript, monkeypatch):
+    from test_llm_fix import FakeFixClient
+    d = json.load(open(fixture("tomorrowland.llm_fix_v1.json"), encoding="utf-8"))
+    fake = FakeFixClient(d["fixes"])
+    real = s.fix_subtitles
+    monkeypatch.setattr(s, "fix_subtitles", lambda chunks, ctx, path:
+                        real(chunks, ctx, path, client=fake, log=lambda m: None))
+    c = TestClient(s.app)
+    before = c.get(f"/api/projects/{PID}").json()["analysis"]
+    assert before["llm"]["fixed"] is False and len(fake.calls) == 0   # เปิดเฉยๆ ไม่เรียก AI
+
+    r = c.post(f"/api/projects/{PID}/llm_fix", json={"context": d["context"]})
+    assert r.status_code == 200
+    a = r.json()["analysis"]
+    assert a["llm"]["fixed"] is True and a["llm"]["n_fixed"] > 10
+    assert r.json()["state"]["context"] == d["context"].strip()
+    ch6 = a["chunks"][6]
+    assert ch6["text_fixed"] == "Consciencia ครับ" and ch6["sub_src"] == "ai"
+
+    # แก้เองทับผลของ AI → ซับ/timing ใช้ข้อความที่แก้เอง
+    r = c.put(f"/api/projects/{PID}/subtitle", json={"idx": 6, "text": "  เวที  Consciencia "})
+    assert r.json()["chunk"]["text_fixed"] == "เวที Consciencia"
+    assert r.json()["chunk"]["sub_src"] == "user"
+    again = c.get(f"/api/projects/{PID}").json()["analysis"]          # เปิดใหม่ → ใช้ cache
+    assert again["chunks"][6]["text_fixed"] == "เวที Consciencia" and len(fake.calls) == 1
+
+    # ลบซับท่อนที่เก็บไว้ → ไม่มีในซับ; ยกเลิก → กลับไปใช้ผลของ AI
+    kept = next(x for x in again["chunks"] if x["action"] == "keep" and x["idx"] != 6)
+    n = len(again["timing"]["subtitles"])
+    r = c.put(f"/api/projects/{PID}/subtitle", json={"idx": kept["idx"], "text": ""})
+    assert len(r.json()["timing"]["subtitles"]) == n - 1
+    r = c.put(f"/api/projects/{PID}/subtitle", json={"idx": 6, "text": None})
+    assert r.json()["chunk"]["text_fixed"] == "Consciencia ครับ"
+
+
+def test_subtitle_edit_rejected_with_script(project):
+    c = TestClient(s.app)
+    assert c.put(f"/api/projects/{PID}/subtitle", json={"idx": 0, "text": "x"}).status_code == 400
+    assert c.post(f"/api/projects/{PID}/llm_fix", json={"context": ""}).status_code == 400

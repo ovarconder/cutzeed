@@ -31,7 +31,9 @@ from pydantic import BaseModel
 from ..asr import Transcriber
 from ..audio import has_video, waveform_peaks
 from ..chunk import Chunk
-from ..llm import LLMError, cached_decisions, decide_takes, friendly_error, model_name
+from ..llm import (LLMError, cached_decisions, cached_fixes, decide_takes, fix_subtitles,
+                   friendly_error, model_name)
+from ..llm_fix import accept_fixes, subtitle_texts
 from ..pipeline import Params, analyze, get_chunks, write_fcpxml, write_timing_files
 from ..render import render
 
@@ -147,6 +149,7 @@ def _finish_job(pid: str, job: dict, result, error, retranscribe: bool, log):
             CHUNKS[pid] = result
             if retranscribe or st.get("status") != "ready":
                 st["overrides"] = {}
+                st["sub_edits"] = {}      # ท่อนถูกแบ่งใหม่ → เลขท่อนเดิมใช้ไม่ได้
             st["status"], st["error"] = "ready", None
         else:
             st["status"], st["error"] = "error", str(error)
@@ -188,19 +191,32 @@ def llm_path(pid: str) -> str:
     return os.path.join(pdir(pid), "llm.json")
 
 
+def fix_path(pid: str) -> str:
+    return os.path.join(pdir(pid), "llm_fix.json")
+
+
 def analysis_for(pid: str, st: dict) -> dict:
-    """วิเคราะห์ตามค่าปัจจุบัน + ที่ผู้ใช้แก้เอง (overrides)
-    ไม่มีสคริปต์ + เคยให้ AI ตัดสินแล้ว → ใช้ผลของ AI จาก cache (ไม่เรียก API ซ้ำ)"""
+    """วิเคราะห์ตามค่าปัจจุบัน + ที่ผู้ใช้แก้เอง (overrides, sub_edits)
+    ไม่มีสคริปต์ → ใช้ผลตัดสินเทค/แก้ซับของ AI จาก cache เท่านั้น (ไม่เรียก API เอง)"""
     loaded = get_loaded_chunks(pid, st)
     if not loaded:
         raise HTTPException(409, "ยังถอดเสียงไม่เสร็จ")
     chunks, duration = loaded
-    decisions = None
+    decisions, ai, subs, fixes = None, {}, {}, None
+    context = st.get("context") or ""
     if not (st["script"] or "").strip():
         decisions = cached_decisions(chunks, llm_path(pid))
+        fixes = cached_fixes(chunks, context, fix_path(pid))
+        ai = accept_fixes(chunks, fixes or [], context)
+        subs = subtitle_texts(chunks, ai, st.get("sub_edits"))
     res = analyze(chunks, duration, st["script"], params_of(st), st.get("overrides") or {},
-                  decisions=decisions)
-    res["llm"] = {"model": model_name(), "used": decisions is not None}
+                  decisions=decisions, subtitle_text=subs)
+    edits = st.get("sub_edits") or {}
+    for c in res["chunks"]:            # ซับท่อนนี้มาจากไหน: แก้เอง / AI / ถอดเสียง
+        c["sub_src"] = ("user" if str(c["idx"]) in edits and c["text_fixed"] is not None
+                        else "ai" if c["idx"] in ai else None)
+    res["llm"] = {"model": model_name(), "used": decisions is not None,
+                  "fixed": fixes is not None, "n_fixed": len(ai), "context": context}
     return res
 
 
@@ -314,6 +330,62 @@ def llm_decide(pid: str):
     st["overrides"] = {}
     save_state(pid, st)
     return get_project(pid)
+
+
+class FixReq(BaseModel):
+    context: str = ""
+
+
+@app.post("/api/projects/{pid}/llm_fix")
+def llm_fix(pid: str, req: FixReq):
+    """ไม่มีสคริปต์: ให้ AI แก้คำผิดในซับตามบริบท (เรียก API จริง) — ที่ผู้ใช้แก้ซับเองยังอยู่"""
+    st = load_state(pid)
+    if (st["script"] or "").strip():
+        raise HTTPException(400, "โปรเจกต์นี้มีสคริปต์แล้ว ซับใช้ข้อความจากสคริปต์")
+    loaded = get_loaded_chunks(pid, st)
+    if not loaded:
+        raise HTTPException(409, "ยังถอดเสียงไม่เสร็จ")
+    context = req.context.strip()[:4000]
+    st["context"] = context
+    save_state(pid, st)
+    with _jobs_lock:
+        if pid in LLM_RUNNING:
+            raise HTTPException(409, "AI กำลังทำงานกับโปรเจกต์นี้อยู่")
+        LLM_RUNNING.add(pid)
+    try:
+        fix_subtitles(loaded[0], context, fix_path(pid))
+    except (LLMError, anthropic.AnthropicError) as e:
+        raise HTTPException(502, friendly_error(e))
+    finally:
+        with _jobs_lock:
+            LLM_RUNNING.discard(pid)
+    return get_project(pid)
+
+
+class SubtitleReq(BaseModel):
+    idx: int
+    text: str | None = None     # None = กลับไปใช้ซับของ AI/ถอดเสียง, "" = ไม่แสดงซับท่อนนี้
+
+
+@app.put("/api/projects/{pid}/subtitle")
+def set_subtitle(pid: str, req: SubtitleReq):
+    """แก้ข้อความซับของท่อนเอง (โหมดไม่มีสคริปต์)"""
+    st = load_state(pid)
+    if (st["script"] or "").strip():
+        raise HTTPException(400, "โปรเจกต์นี้มีสคริปต์ — แก้ข้อความที่สคริปต์แทน")
+    loaded = get_loaded_chunks(pid, st)
+    if not loaded or not any(c.idx == req.idx for c in loaded[0]):
+        raise HTTPException(404, "ไม่พบท่อนนี้")
+    edits = dict(st.get("sub_edits") or {})
+    if req.text is None:
+        edits.pop(str(req.idx), None)
+    else:
+        edits[str(req.idx)] = " ".join(req.text.split())[:500]
+    st["sub_edits"] = edits
+    save_state(pid, st)
+    res = analysis_for(pid, st)
+    return {"chunk": next(c for c in res["chunks"] if c["idx"] == req.idx),
+            "timing": res["timing"]}
 
 
 @app.post("/api/projects/{pid}/retranscribe")

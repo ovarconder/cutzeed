@@ -85,9 +85,9 @@ def timing_map(chunks: list[Chunk], script: Script, intervals, pad: float,
     if not script:
         for c in sorted(kept, key=lambda c: c.idx):
             a, b = to_edited(c.speech_start, intervals), to_edited(c.keep_end(), intervals)
-            if b > a:
-                out["subtitles"].append({"start": a, "end": b,
-                                         "text": fixed.get(c.idx, c.text).strip()})
+            text = fixed.get(c.idx, c.text).strip()
+            if b > a and text:                    # ข้อความว่าง (ผู้ใช้ลบซับ) → ไม่แสดง
+                out["subtitles"].append({"start": a, "end": b, "text": text})
         return out
 
     sn = script.norm_text

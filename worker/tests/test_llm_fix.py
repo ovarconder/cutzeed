@@ -97,3 +97,11 @@ def test_real_fixes_bring_subtitles_closer_to_script():
         return fuzz.ratio(norm("".join(s["text"] for s in res["timing"]["subtitles"])),
                           script.norm_text)
     assert score(fixes) > score({}) + 2
+
+
+def test_subtitle_texts_manual_wins():
+    from cutzeed_worker.llm_fix import subtitle_texts
+    chunks = [ch(0, "ก"), ch(1, "ข"), ch(2, "ค")]
+    out = subtitle_texts(chunks, {0: "AI0", 1: "AI1", 9: "ไม่มี"},
+                         {"1": " แก้ \n เอง ", "2": "", "7": "ไม่มี", "x": "ขยะ"})
+    assert out == {0: "AI0", 1: "แก้ เอง", 2: ""}

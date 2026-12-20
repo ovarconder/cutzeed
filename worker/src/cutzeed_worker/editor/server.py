@@ -1,0 +1,369 @@
+#!/usr/bin/env python3
+"""
+cutzeed-editor — หน้าแก้ไขแบบ local (ใช้เองบนเครื่อง)
+
+  uv run --extra editor --extra mlx cutzeed-editor        # แล้วเปิด http://localhost:5555
+  uv run ... cutzeed-editor --port 8000 --data ~/CutZeedLocal
+
+โปรเจกต์เก็บไว้ที่ ~/RetakeCutter/projects/<id>/ (ค่าเริ่ม ใช้ร่วมกับเวอร์ชันก่อนหน้าได้)
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import threading
+import time
+import traceback
+import uuid
+import webbrowser
+from dataclasses import asdict
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
+from pydantic import BaseModel
+
+from ..asr import Transcriber
+from ..audio import has_video, waveform_peaks
+from ..chunk import Chunk
+from ..pipeline import Params, analyze, get_chunks, write_timing_files
+from ..render import render
+
+HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+DATA = os.path.expanduser("~/RetakeCutter")
+BACKEND, MODEL = "auto", None
+
+app = FastAPI(title="Retake Cutter")
+
+_transcriber = None
+_transcriber_lock = threading.Lock()   # ถอดเสียงทีละโปรเจกต์ (โมเดลตัวเดียว)
+_state_lock = threading.Lock()
+JOBS: dict[str, dict] = {}             # สถานะงานที่กำลังถอดเสียง (อยู่ในหน่วยความจำ)
+CHUNKS: dict[str, tuple] = {}          # cache chunks ที่โหลดแล้ว: id → (chunks, duration)
+
+
+# ----------------------------------------------------------------------------
+# helpers
+# ----------------------------------------------------------------------------
+
+def get_transcriber():
+    global _transcriber
+    if _transcriber is None:
+        _transcriber = Transcriber(BACKEND, MODEL)
+    return _transcriber
+
+
+def pdir(pid: str) -> str:
+    if not re.fullmatch(r"[a-f0-9]{12}", pid):
+        raise HTTPException(404, "ไม่พบโปรเจกต์")
+    d = os.path.join(DATA, "projects", pid)
+    if not os.path.isdir(d):
+        raise HTTPException(404, "ไม่พบโปรเจกต์")
+    return d
+
+
+def load_state(pid: str) -> dict:
+    with open(os.path.join(pdir(pid), "state.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def save_state(pid: str, st: dict):
+    path = os.path.join(pdir(pid), "state.json")
+    with _state_lock:
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(st, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, path)
+
+
+def media_path(pid: str, st: dict) -> str:
+    return os.path.join(pdir(pid), st["media_file"])
+
+
+def params_of(st: dict) -> Params:
+    return Params(**st["params"])
+
+
+def run_job(pid: str, retranscribe: bool):
+    """ถอดเสียง (พื้นหลัง) แล้ววิเคราะห์"""
+    job = JOBS[pid]
+    logs = job["log"]
+
+    def log(msg):
+        logs.append(msg)
+        del logs[:-200]
+
+    def progress(done, total, text):
+        job["done"], job["total"] = done, total
+        if text:
+            job["last"] = text
+
+    try:
+        st = load_state(pid)
+        mp = media_path(pid, st)
+        wf = os.path.join(pdir(pid), "waveform.json")
+        if not os.path.exists(wf):
+            log("สร้าง waveform")
+            with open(wf, "w") as f:
+                json.dump(waveform_peaks(mp), f)
+        job["phase"] = "waiting"
+        with _transcriber_lock:
+            job["phase"] = "transcribing"
+            if _transcriber is None:
+                log("โหลดโมเดล Whisper (ครั้งแรกอาจโหลดไฟล์ ~1.5GB)")
+            chunks, duration = get_chunks(
+                mp, os.path.join(pdir(pid), "transcript.json"), params_of(st),
+                get_transcriber, retranscribe=retranscribe, progress=progress, log=log)
+        CHUNKS[pid] = (chunks, duration)
+        st = load_state(pid)
+        if retranscribe or st.get("status") != "ready":
+            st["overrides"] = {}
+        st["status"] = "ready"
+        st["error"] = None
+        save_state(pid, st)
+        job["phase"] = "done"
+    except Exception as e:
+        traceback.print_exc()
+        st = load_state(pid)
+        st["status"], st["error"] = "error", str(e)
+        save_state(pid, st)
+        job["phase"] = "error"
+        log(f"ผิดพลาด: {e}")
+
+
+def start_job(pid: str, retranscribe=False):
+    if JOBS.get(pid, {}).get("phase") in ("waiting", "transcribing"):
+        return
+    JOBS[pid] = {"phase": "waiting", "done": 0, "total": 0, "last": "", "log": []}
+    st = load_state(pid)
+    st["status"] = "transcribing"
+    save_state(pid, st)
+    threading.Thread(target=run_job, args=(pid, retranscribe), daemon=True).start()
+
+
+def get_loaded_chunks(pid: str, st: dict):
+    if pid not in CHUNKS:
+        tp = os.path.join(pdir(pid), "transcript.json")
+        if not os.path.exists(tp):
+            return None
+        with open(tp, encoding="utf-8") as f:
+            cache = json.load(f)
+        CHUNKS[pid] = ([Chunk.from_cache(c) for c in cache["chunks"]], cache["duration"])
+    return CHUNKS[pid]
+
+
+def analysis_for(pid: str, st: dict) -> dict:
+    """วิเคราะห์ตามค่าปัจจุบัน + ที่ผู้ใช้แก้เอง (overrides)"""
+    loaded = get_loaded_chunks(pid, st)
+    if not loaded:
+        raise HTTPException(409, "ยังถอดเสียงไม่เสร็จ")
+    chunks, duration = loaded
+    return analyze(chunks, duration, st["script"], params_of(st), st.get("overrides") or {})
+
+
+# ----------------------------------------------------------------------------
+# API
+# ----------------------------------------------------------------------------
+
+@app.get("/", response_class=HTMLResponse)
+def index():
+    with open(os.path.join(HERE, "index.html"), encoding="utf-8") as f:
+        return f.read()
+
+
+@app.get("/api/projects")
+def list_projects():
+    root = os.path.join(DATA, "projects")
+    out = []
+    for pid in os.listdir(root):
+        try:
+            st = load_state(pid)
+        except Exception:
+            continue
+        out.append({"id": pid, "name": st["name"], "created": st["created"],
+                    "status": st["status"]})
+    out.sort(key=lambda x: x["created"], reverse=True)
+    return out
+
+
+@app.post("/api/projects")
+def create_project(media: UploadFile = File(...), script: str = Form("")):
+    pid = uuid.uuid4().hex[:12]
+    d = os.path.join(DATA, "projects", pid)
+    os.makedirs(os.path.join(d, "exports"))
+    ext = os.path.splitext(media.filename or "")[1].lower() or ".bin"
+    fname = "media" + ext
+    with open(os.path.join(d, fname), "wb") as f:
+        shutil.copyfileobj(media.file, f, 1024 * 1024)
+    mp = os.path.join(d, fname)
+    st = {"id": pid, "name": os.path.splitext(media.filename or "untitled")[0],
+          "created": time.time(), "media_file": fname, "has_video": has_video(mp),
+          "script": script, "params": asdict(Params()), "overrides": {},
+          "status": "new", "error": None}
+    with open(os.path.join(d, "state.json"), "w", encoding="utf-8") as f:
+        json.dump(st, f, ensure_ascii=False, indent=1)
+    start_job(pid)
+    return {"id": pid}
+
+
+@app.get("/api/projects/{pid}")
+def get_project(pid: str):
+    st = load_state(pid)
+    job = JOBS.get(pid)
+    res = {"state": st, "job": None, "analysis": None}
+    if job and job["phase"] in ("waiting", "transcribing"):
+        res["job"] = {k: job[k] for k in ("phase", "done", "total", "last")} | {
+            "log": job["log"][-5:]}
+    elif st["status"] == "transcribing" and not job:
+        start_job(pid)                    # server ถูกปิดกลางคัน → เริ่มใหม่ (ใช้ cache ถ้ามี)
+        res["job"] = {"phase": "waiting", "done": 0, "total": 0, "last": "", "log": []}
+    elif st["status"] == "ready":
+        if get_loaded_chunks(pid, st):
+            res["analysis"] = analysis_for(pid, st)
+    return res
+
+
+class AnalyzeReq(BaseModel):
+    params: dict | None = None
+    script: str | None = None
+
+
+@app.post("/api/projects/{pid}/analyze")
+def reanalyze(pid: str, req: AnalyzeReq):
+    st = load_state(pid)
+    old = Params(**st["params"])
+    if req.params:
+        st["params"] = asdict(Params(**{**st["params"], **req.params}))
+    if req.script is not None:
+        st["script"] = req.script
+    new = Params(**st["params"])
+    st["overrides"] = {}
+    save_state(pid, st)
+    # ค่าที่ใช้แบ่งท่อนเปลี่ยน → ต้องถอดเสียงใหม่
+    if (new.noise_db, new.min_silence) != (old.noise_db, old.min_silence):
+        CHUNKS.pop(pid, None)
+        start_job(pid)
+        return {"retranscribing": True}
+    return get_project(pid)
+
+
+@app.post("/api/projects/{pid}/retranscribe")
+def retranscribe(pid: str):
+    CHUNKS.pop(pid, None)
+    start_job(pid, retranscribe=True)
+    return {"ok": True}
+
+
+class OverridesReq(BaseModel):
+    overrides: dict[str, str]
+
+
+@app.put("/api/projects/{pid}/overrides")
+def set_overrides(pid: str, req: OverridesReq):
+    st = load_state(pid)
+    st["overrides"] = {k: v for k, v in req.overrides.items() if v in ("keep", "drop")}
+    save_state(pid, st)
+    return {"ok": True, "timing": analysis_for(pid, st)["timing"]}
+
+
+@app.get("/api/projects/{pid}/media")
+def get_media(pid: str):
+    st = load_state(pid)
+    return FileResponse(media_path(pid, st))
+
+
+@app.get("/api/projects/{pid}/waveform")
+def get_waveform(pid: str):
+    p = os.path.join(pdir(pid), "waveform.json")
+    if not os.path.exists(p):
+        return []
+    with open(p) as f:
+        return json.load(f)
+
+
+class ExportReq(BaseModel):
+    intervals: list[tuple[float, float]]
+    audio_only: bool = False
+
+
+@app.post("/api/projects/{pid}/export")
+def export(pid: str, req: ExportReq):
+    st = load_state(pid)
+    if not req.intervals:
+        raise HTTPException(400, "ไม่มีช่วงที่เก็บไว้")
+    video = st["has_video"] and not req.audio_only
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    safe = re.sub(r"[^\w\- ]", "", st["name"]).strip() or "export"
+    fname = f"{safe}_cut_{stamp}.{'mp4' if video else 'wav'}"
+    out = os.path.join(pdir(pid), "exports", fname)
+    try:
+        render(media_path(pid, st), out, [(float(s), float(e)) for s, e in req.intervals], video)
+    except Exception as e:
+        raise HTTPException(500, str(e))
+    files = [out] + write_timing(pid, st, f"{safe}_cut_{stamp}")
+    return {"file": fname, "url": f"/api/projects/{pid}/exports/{fname}", "path": out,
+            "files": [{"name": os.path.basename(f), "url": f"/api/projects/{pid}/exports/{os.path.basename(f)}"}
+                      for f in files]}
+
+
+def write_timing(pid: str, st: dict, base: str) -> list[str]:
+    tm = analysis_for(pid, st)["timing"]
+    d = os.path.join(pdir(pid), "exports")
+    return write_timing_files(lambda suf: os.path.join(d, base + suf), tm)
+
+
+@app.post("/api/projects/{pid}/export_timing")
+def export_timing(pid: str):
+    st = load_state(pid)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    safe = re.sub(r"[^\w\- ]", "", st["name"]).strip() or "export"
+    files = write_timing(pid, st, f"{safe}_{stamp}")
+    return {"dir": os.path.join(pdir(pid), "exports"),
+            "files": [{"name": os.path.basename(f), "url": f"/api/projects/{pid}/exports/{os.path.basename(f)}"}
+                      for f in files]}
+
+
+@app.get("/api/projects/{pid}/exports/{fname}")
+def download(pid: str, fname: str):
+    p = os.path.join(pdir(pid), "exports", os.path.basename(fname))
+    if not os.path.exists(p):
+        raise HTTPException(404)
+    return FileResponse(p, filename=os.path.basename(p))
+
+
+@app.delete("/api/projects/{pid}")
+def delete_project(pid: str):
+    d = pdir(pid)
+    if JOBS.get(pid, {}).get("phase") in ("waiting", "transcribing"):
+        raise HTTPException(409, "กำลังถอดเสียงอยู่ ลบไม่ได้")
+    CHUNKS.pop(pid, None)
+    shutil.rmtree(d)
+    return {"ok": True}
+
+
+# ----------------------------------------------------------------------------
+
+def main():
+    global DATA, BACKEND, MODEL
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=5555)
+    ap.add_argument("--data", default=DATA, help="โฟลเดอร์เก็บโปรเจกต์")
+    ap.add_argument("--backend", choices=["auto", "mlx", "faster"], default="auto")
+    ap.add_argument("--model", default=None)
+    ap.add_argument("--no-browser", action="store_true")
+    args = ap.parse_args()
+    DATA, BACKEND, MODEL = os.path.expanduser(args.data), args.backend, args.model
+    os.makedirs(os.path.join(DATA, "projects"), exist_ok=True)
+    url = f"http://localhost:{args.port}"
+    print(f"CutZeed Editor → {url}   (โปรเจกต์เก็บที่ {DATA})")
+    if not args.no_browser:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

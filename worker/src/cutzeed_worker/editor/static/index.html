@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>CutZeed Editor</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E✂%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  --bg:#0f1012; --panel:#17181b; --panel2:#1e2024; --line:#2a2c31; --text:#e8e8ea; --dim:#8b8d94; --faint:#5a5c63;
+  --accent:#f2c14e; --accent-ink:#1a1505;
+  --c-retake:#e8664a; --c-off_script:#9b7be0; --c-filler:#d66ba0; --c-trimmed:#e0a83a; --c-adlib:#3fb6a8; --c-keep:#6c8cff;
+  --font:"Sukhumvit Set","Noto Sans Thai","IBM Plex Sans Thai",-apple-system,system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.5 var(--font)}
+button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:#3c3f46}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button.ghost{background:transparent;border-color:transparent;color:var(--dim)}
+button.ghost:hover{color:var(--text)}
+button:disabled{opacity:.4;cursor:default}
+select,input,textarea{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+#app{display:grid;grid-template-rows:52px 1fr 170px;height:100vh}
+header{display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+header .brand{font-weight:700;letter-spacing:.2px;margin-right:6px}
+header .brand b{color:var(--accent)}
+header .spacer{flex:1}
+header select{max-width:280px}
+#status{color:var(--dim);font-size:13px}
+
+main{display:grid;grid-template-columns:minmax(300px,1fr) minmax(380px,1.5fr) 300px;min-height:0}
+.col{min-height:0;display:flex;flex-direction:column;border-right:1px solid var(--line)}
+.col:last-child{border-right:0}
+.col-head{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);color:var(--dim);font-size:13px}
+.col-head .title{color:var(--text);font-weight:600}
+
+/* transcript */
+#transcript{overflow:auto;padding:8px;flex:1}
+.chunk{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:8px 10px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+.chunk:hover{background:var(--panel2)}
+.chunk.current{border-color:var(--accent)}
+.chunk .t{font-size:11px;color:var(--faint)}
+.chunk .txt{grid-column:1/2}
+.chunk.drop .txt{color:var(--faint);text-decoration:line-through;text-decoration-color:#55575e}
+.chunk .tog{grid-row:1/3;grid-column:2;align-self:center;padding:3px 8px;font-size:12px}
+.chunk .why{grid-column:1/2;font-size:12px;color:var(--dim)}
+.badge{display:inline-block;font-size:11px;padding:0 6px;border-radius:4px;margin-left:6px;vertical-align:1px;color:#111;font-weight:600}
+.chunk.user .t::after{content:" · แก้เอง";color:var(--accent)}
+.warn{margin:10px 6px;padding:10px;border:1px dashed #5b4a1f;border-radius:8px;color:#d9c28a;font-size:12.5px}
+.warn b{color:var(--accent)}
+
+/* player */
+#stage{flex:1;display:flex;align-items:center;justify-content:center;background:#000;min-height:0;position:relative}
+#stage video{max-width:100%;max-height:100%}
+#audioArt{display:none;flex-direction:column;align-items:center;gap:10px;color:var(--dim)}
+#audioArt .big{font-size:48px;opacity:.5}
+#caption{position:absolute;left:8%;right:8%;bottom:18px;text-align:center;font-size:18px;text-shadow:0 1px 3px #000;pointer-events:none}
+.transport{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--line);background:var(--panel)}
+.transport .time{min-width:150px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:transparent;color:var(--dim)}
+.seg button.on{background:var(--panel2);color:var(--text)}
+#playBtn{width:44px;font-size:16px}
+
+/* side */
+#side{overflow:auto;padding:14px;display:flex;flex-direction:column;gap:16px}
+.stat{display:flex;align-items:baseline;gap:8px}
+.stat .big{font-size:26px;font-weight:700}
+.stat .from{color:var(--faint);text-decoration:line-through}
+.cats{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.cat{display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;cursor:pointer;font-size:13px}
+.cat.on{border-color:var(--text)}
+.cat .dot{width:8px;height:8px;border-radius:50%}
+.cat .n{margin-left:auto;color:var(--dim)}
+.group h4{margin:0 0 8px;font-size:12px;color:var(--dim);font-weight:600;letter-spacing:.3px}
+.param{display:grid;grid-template-columns:1fr 64px;align-items:center;gap:2px 8px;margin-bottom:8px;font-size:13px}
+.param input[type=range]{grid-column:1/3;width:100%;accent-color:var(--accent);padding:0}
+.param .v{text-align:right;color:var(--dim)}
+.hint{font-size:12px;color:var(--faint)}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+
+.scene-row{display:grid;grid-template-columns:52px 1fr auto;gap:8px;align-items:center;padding:4px 8px;border-radius:6px;cursor:pointer;font-size:13px}
+.scene-row:hover{background:var(--panel2)}
+.scene-row .lbl{color:var(--accent);font-weight:600}
+.scene-row .bar2{height:6px;border-radius:3px;background:#3b3f4a;overflow:hidden}
+.scene-row .bar2 i{display:block;height:100%;background:var(--accent);opacity:.7}
+.scene-row.long .dur{color:var(--c-retake)}
+/* timeline */
+#tl{border-top:1px solid var(--line);background:var(--panel);display:grid;grid-template-rows:30px 1fr}
+#tlbar{display:flex;align-items:center;gap:10px;padding:0 14px;color:var(--dim);font-size:12px}
+#tlwrap{overflow-x:auto;overflow-y:hidden;position:relative}
+#tlcanvas{display:block;cursor:pointer}
+
+/* overlays */
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:10}
+.overlay.show{display:flex}
+.modal{width:min(720px,92vw);max-height:90vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;display:flex;flex-direction:column;gap:14px}
+.modal h2{margin:0;font-size:18px}
+.drop-zone{border:2px dashed var(--line);border-radius:12px;padding:26px;text-align:center;color:var(--dim);cursor:pointer}
+.drop-zone.hover,.drop-zone.has{border-color:var(--accent);color:var(--text)}
+.modal textarea{width:100%;min-height:220px;resize:vertical}
+#empty{display:none;position:fixed;inset:52px 0 0 0;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:var(--dim);background:var(--bg);z-index:5}
+#progress{display:none;position:fixed;inset:52px 0 0 0;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:var(--bg);z-index:5}
+.bar{width:min(480px,80vw);height:8px;background:var(--panel2);border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+#progLast{color:var(--dim);max-width:600px;text-align:center;min-height:1.5em}
+#toast{position:fixed;bottom:190px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:10px 16px;border-radius:10px;display:none;z-index:20;max-width:80vw}
+kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--dim)}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand"><b>✂</b> CutZeed <span style="color:var(--dim);font-weight:400">Editor</span></div>
+    <select id="projSel"></select>
+    <button id="newBtn">+ โปรเจกต์ใหม่</button>
+    <span id="status"></span>
+    <div class="spacer"></div>
+    <button id="exportTiming" class="ghost" title="ไฟล์เวลาแต่ละหน้า + ซับ .srt (ไม่ render)">Export เวลา+ซับ</button>
+    <button id="exportAudio" class="ghost" title="Export เป็นไฟล์เสียง .wav">Export เสียง</button>
+    <button id="exportBtn" class="primary">Export</button>
+  </header>
+
+  <main>
+    <section class="col">
+      <div class="col-head"><span class="title">Transcript</span><span id="filterLabel"></span>
+        <div style="flex:1"></div><span class="hint">คลิกข้อความ = เล่นจากตรงนั้น</span></div>
+      <div id="transcript"></div>
+    </section>
+
+    <section class="col">
+      <div id="stage">
+        <video id="player" playsinline preload="auto"></video>
+        <div id="audioArt"><div class="big">🎙</div><div id="audioName"></div></div>
+        <div id="caption"></div>
+      </div>
+      <div class="transport">
+        <button id="prevBtn" title="ท่อนก่อนหน้า (←)">⏮</button>
+        <button id="playBtn" title="เล่น/หยุด (Space)">▶</button>
+        <button id="nextBtn" title="ท่อนถัดไป (→)">⏭</button>
+        <span class="time mono" id="timeLabel">00:00.00</span>
+        <div style="flex:1"></div>
+        <div class="seg" title="สลับฟัง (P)">
+          <button id="modeCut" class="on">ฟังแบบตัดแล้ว</button>
+          <button id="modeOrig">ต้นฉบับ</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="col">
+      <div class="col-head"><span class="title">Smart Cuts</span></div>
+      <div id="side">
+        <div>
+          <div class="stat"><span class="big mono" id="statNew">–</span><span class="from mono" id="statOld"></span></div>
+          <div class="hint" id="statSub"></div>
+        </div>
+        <div class="group">
+          <h4>จุดที่ระบบเจอ (คลิกเพื่อกรอง)</h4>
+          <div class="cats" id="cats"></div>
+        </div>
+        <div class="group" id="scenesGroup" style="display:none">
+          <h4>หน้า (เวลาในคลิปที่ตัดแล้ว)</h4>
+          <div id="scenes"></div>
+        </div>
+        <div class="group">
+          <h4>ปรับการตัด</h4>
+          <div id="params"></div>
+          <div class="row"><button id="applyParams" disabled>วิเคราะห์ใหม่</button>
+            <button id="resetOverrides" class="ghost">ล้างที่แก้เอง</button></div>
+          <div class="hint" style="margin-top:6px">ค่าที่มี * ต้องถอดเสียงใหม่ (ช้า)</div>
+        </div>
+        <div class="group">
+          <h4>สคริปต์</h4>
+          <div class="row"><button id="editScript">แก้สคริปต์</button>
+            <button id="retrans" class="ghost">ถอดเสียงใหม่</button></div>
+        </div>
+        <div class="group hint">
+          <kbd>Space</kbd> เล่น/หยุด · <kbd>←</kbd><kbd>→</kbd> ท่อนก่อน/ถัดไป<br>
+          <kbd>X</kbd> ตัด/เก็บ ท่อนที่เล่นอยู่ · <kbd>P</kbd> สลับต้นฉบับ
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <section id="tl">
+    <div id="tlbar"><span>Timeline</span>
+      <span class="mono" id="tlInfo"></span><div style="flex:1"></div>
+      <span>ซูม</span><input type="range" id="zoom" min="1" max="12" step="0.5" value="1" style="width:140px;accent-color:var(--accent)">
+    </div>
+    <div id="tlwrap"><canvas id="tlcanvas"></canvas></div>
+  </section>
+</div>
+
+<div id="empty">
+  <div style="font-size:40px">✂</div>
+  <div>ยังไม่มีโปรเจกต์ — ลากไฟล์เสียง/วิดีโอกับสคริปต์มาเริ่มได้เลย</div>
+  <button class="primary" onclick="openNew()">+ โปรเจกต์ใหม่</button>
+</div>
+
+<div id="progress">
+  <div id="progTitle" style="font-size:16px">กำลังถอดเสียง…</div>
+  <div class="bar"><i id="progBar"></i></div>
+  <div class="mono hint" id="progNum"></div>
+  <div id="progLast"></div>
+</div>
+
+<div class="overlay" id="newModal"><div class="modal">
+  <h2>โปรเจกต์ใหม่</h2>
+  <div class="drop-zone" id="dropZone">ลากไฟล์เสียงหรือวิดีโอมาวางตรงนี้ หรือคลิกเพื่อเลือก
+    <input type="file" id="fileIn" accept="audio/*,video/*" hidden></div>
+  <div>
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+      <span>สคริปต์ <span class="hint">(ไม่ใส่ก็ได้ = ตัดแค่ช่วงเงียบกับ เอ่อ/อ่า)</span></span>
+      <label><button type="button" onclick="document.getElementById('scriptFile').click()">เปิดไฟล์ .txt</button>
+      <input type="file" id="scriptFile" accept=".txt,text/plain" hidden></label>
+    </div>
+    <textarea id="scriptIn" placeholder="วางสคริปต์ตรงนี้ บรรทัดละประโยค&#10;&#10;คำอ่าน&#10;Tomorrowland = ทะ-มอ-โร-แลนด์"></textarea>
+  </div>
+  <div class="row" style="justify-content:flex-end">
+    <button class="ghost" onclick="closeModal('newModal')">ยกเลิก</button>
+    <button class="primary" id="createBtn" disabled>เริ่มถอดเสียง</button>
+  </div>
+</div></div>
+
+<div class="overlay" id="scriptModal"><div class="modal">
+  <h2>แก้สคริปต์</h2>
+  <textarea id="scriptEdit" style="min-height:380px"></textarea>
+  <div class="row" style="justify-content:flex-end">
+    <button class="ghost" onclick="closeModal('scriptModal')">ยกเลิก</button>
+    <button class="primary" id="saveScript">บันทึก + วิเคราะห์ใหม่</button>
+  </div>
+</div></div>
+
+<div id="toast"></div>
+
+<script>
+const CAT = {
+  retake:{label:"เทคซ้ำ", color:"var(--c-retake)"},
+  off_script:{label:"ไม่อยู่ในสคริปต์", color:"var(--c-off_script)"},
+  filler:{label:"เอ่อ/อ่า", color:"var(--c-filler)"},
+  trimmed:{label:"ตัดท้าย", color:"var(--c-trimmed)"},
+  adlib:{label:"ด้นสด (เก็บ)", color:"var(--c-adlib)"},
+};
+const PARAMS = [
+  {k:"min_score", label:"ความเข้มงวดเทียบสคริปต์", min:30, max:90, step:1, fmt:v=>v},
+  {k:"pad", label:"เผื่อหัว/ท้ายคำ", min:0, max:0.4, step:0.01, fmt:v=>v.toFixed(2)+"s"},
+  {k:"max_pause", label:"ช่วงหยุดที่ยอมเก็บ", min:0, max:2, step:0.05, fmt:v=>v.toFixed(2)+"s"},
+  {k:"noise_db", label:"ระดับเงียบ *", min:-60, max:-20, step:1, fmt:v=>v+" dB", heavy:true},
+  {k:"min_silence", label:"เงียบนานแค่ไหนถึงตัดท่อน *", min:0.15, max:1.5, step:0.05, fmt:v=>v.toFixed(2)+"s", heavy:true},
+];
+const $ = id => document.getElementById(id);
+const player = $("player");
+let pid = null, state = null, A = null, overrides = {}, intervals = [], wave = [];
+let filter = null, preview = true, pendingParams = {}, pollTimer = null, currentIdx = -1;
+
+// ---------- utils ----------
+const fmt = t => { t = Math.max(0, t||0); const m = Math.floor(t/60); return String(m).padStart(2,"0")+":"+(t-m*60).toFixed(2).padStart(5,"0"); };
+const api = async (url, opt={}) => {
+  const r = await fetch(url, opt);
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m } catch{}; throw new Error(m); }
+  return r.json();
+};
+const jpost = (url, body, method="POST") => api(url, {method, headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+let toastT; function toast(msg, ms=3500){ const t=$("toast"); t.innerHTML=msg; t.style.display="block"; clearTimeout(toastT); if(ms) toastT=setTimeout(()=>t.style.display="none", ms); }
+function closeModal(id){ $(id).classList.remove("show"); }
+const isKept = c => (overrides[c.idx] || c.action) === "keep";
+
+// ---------- intervals (logic เดียวกับ build_intervals ใน python) ----------
+function computeIntervals(){
+  if (!A) return [];
+  const iv = A.chunks.filter(isKept).map(c => [c.keep_start, c.keep_end, c.idx]).filter(x=>x[1]>x[0]).sort((a,b)=>a[0]-b[0]);
+  const out = [], mp = state.params.max_pause;
+  for (const [s,e,idx] of iv){
+    const last = out[out.length-1];
+    if (last && (s <= last[1] || (idx === last[2]+1 && s - last[1] <= mp))) { last[1] = Math.max(last[1], e); last[2] = idx; }
+    else out.push([s,e,idx]);
+  }
+  return out.map(([s,e])=>[+s.toFixed(3), +e.toFixed(3)]);
+}
+const editedLen = () => intervals.reduce((a,[s,e])=>a+e-s, 0);
+function editedTime(t){ let acc=0; for (const [s,e] of intervals){ if (t>=e) acc+=e-s; else { if (t>s) acc+=t-s; break; } } return acc; }
+
+// ---------- projects ----------
+async function loadProjects(selectId){
+  const list = await api("/api/projects");
+  const sel = $("projSel");
+  sel.innerHTML = list.map(p=>`<option value="${p.id}">${escapeHtml(p.name)}${{transcribing:" (กำลังถอดเสียง)",error:" (ผิดพลาด)",new:" (รอ)"}[p.status]||""}</option>`).join("");
+  $("empty").style.display = list.length ? "none" : "flex";
+  const id = selectId || localStorage.getItem("rc_last") || (list[0] && list[0].id);
+  if (id && list.some(p=>p.id===id)) { sel.value = id; openProject(id); }
+  else if (list[0]) { sel.value = list[0].id; openProject(list[0].id); }
+}
+$("projSel").onchange = e => openProject(e.target.value);
+function escapeHtml(s){ return String(s).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+async function openProject(id){
+  pid = id; try{ localStorage.setItem("rc_last", id) }catch{}
+  clearTimeout(pollTimer); A = null; pendingParams = {};
+  const res = await api(`/api/projects/${id}`);
+  state = res.state;
+  if (player.dataset.pid !== id) {
+    player.src = `/api/projects/${id}/media`; player.dataset.pid = id;
+    $("audioArt").style.display = state.has_video ? "none" : "flex";
+    player.style.display = state.has_video ? "" : "none";
+    $("audioName").textContent = state.name;
+    wave = [];
+  }
+  if (res.job) return showProgress(res.job);
+  $("progress").style.display = "none";
+  if (state.status === "error") { toast("ผิดพลาด: "+escapeHtml(state.error||""), 0); return; }
+  if (!wave.length) wave = await api(`/api/projects/${id}/waveform`);
+  setAnalysis(res.analysis, state.overrides);
+}
+
+function showProgress(job){
+  $("progress").style.display = "flex";
+  const pct = job.total ? job.done/job.total*100 : 0;
+  $("progTitle").textContent = job.phase==="waiting" ? "รอคิว / โหลดโมเดล…" : "กำลังถอดเสียง…";
+  $("progBar").style.width = pct+"%";
+  $("progNum").textContent = job.total ? `ท่อน ${job.done} / ${job.total}` : (job.log||[]).slice(-1)[0] || "";
+  $("progLast").textContent = job.last || "";
+  $("status").textContent = "กำลังถอดเสียง";
+  pollTimer = setTimeout(()=>openProject(pid), 1200);
+}
+
+function setAnalysis(a, ov){
+  A = a; overrides = {...(ov||{})};
+  intervals = computeIntervals();
+  $("status").textContent = a.has_script ? "" : "ไม่มีสคริปต์ — ตัดแค่ช่วงเงียบ/เอ่อ";
+  renderTranscript(); renderSide(); drawTimeline();
+}
+
+// ---------- transcript ----------
+function renderTranscript(){
+  const box = $("transcript");
+  const rows = A.chunks.filter(c => !filter || c.category === filter);
+  box.innerHTML = rows.map(c => {
+    const kept = isKept(c), user = overrides[c.idx] !== undefined;
+    const cat = CAT[c.category];
+    const badge = cat ? `<span class="badge" style="background:${cat.color}">${cat.label}</span>` : "";
+    return `<div class="chunk ${kept?"":"drop"} ${user?"user":""} ${c.idx===currentIdx?"current":""}" data-idx="${c.idx}">
+      <div class="t mono">${fmt(c.start)} – ${fmt(c.end)}${badge}</div>
+      <button class="tog" data-tog="${c.idx}" title="${kept?"ตัดท่อนนี้":"เก็บท่อนนี้"} (X)">${kept?"✂ ตัด":"↺ เก็บ"}</button>
+      <div class="txt">${escapeHtml(c.text || "…")}</div>
+      ${c.reason && (!kept || c.category!=="keep") ? `<div class="why">${escapeHtml(c.reason)}</div>`:""}
+    </div>`;
+  }).join("") + (A.warnings.length && !filter ? `<div class="warn"><b>⚠ ส่วนของสคริปต์ที่อาจตกหล่น</b><br>${A.warnings.map(w=>`บรรทัด ${w.line} (${w.pct}%) — ${escapeHtml(w.text)}`).join("<br>")}</div>` : "");
+  $("filterLabel").innerHTML = filter ? `· ${CAT[filter].label} <button class="ghost" style="padding:0 6px" onclick="setFilter(null)">✕</button>` : `· ${A.chunks.length} ท่อน`;
+}
+$("transcript").addEventListener("click", e => {
+  const tog = e.target.closest("[data-tog]");
+  if (tog) { toggleChunk(+tog.dataset.tog); return; }
+  const row = e.target.closest(".chunk");
+  if (row) { const c = A.chunks[+row.dataset.idx]; seek(isKept(c) ? c.keep_start : c.start, true, !isKept(c)); }
+});
+function setFilter(f){ filter = (filter===f)?null:f; renderTranscript(); renderSide(); }
+
+let saveT;
+function toggleChunk(idx){
+  const c = A.chunks[idx]; const want = isKept(c) ? "drop" : "keep";
+  if (want === c.action) delete overrides[idx]; else overrides[idx] = want;
+  intervals = computeIntervals(); renderTranscript(); renderSide(); drawTimeline();
+  clearTimeout(saveT); saveT = setTimeout(saveOverrides, 400);
+}
+async function saveOverrides(){
+  try { const r = await jpost(`/api/projects/${pid}/overrides`, {overrides}, "PUT");
+        if (r.timing) { A.timing = r.timing; renderScenes(); drawTimeline(); } }
+  catch(e){ toast(e.message); }
+}
+
+// ---------- side ----------
+function renderSide(){
+  $("statNew").textContent = fmt(editedLen());
+  $("statOld").textContent = fmt(A.duration);
+  const saved = A.duration - editedLen();
+  $("statSub").textContent = `ตัดออก ${saved.toFixed(1)} วิ (${(saved/A.duration*100).toFixed(0)}%) · แก้เอง ${Object.keys(overrides).length} จุด`;
+  const counts = {}; A.chunks.forEach(c => counts[c.category] = (counts[c.category]||0)+1);
+  $("cats").innerHTML = Object.entries(CAT).map(([k,v]) =>
+    `<div class="cat ${filter===k?"on":""}" onclick="setFilter('${k}')"><span class="dot" style="background:${v.color}"></span>${v.label}<span class="n">${counts[k]||0}</span></div>`).join("");
+  $("params").innerHTML = PARAMS.map(p => {
+    const v = pendingParams[p.k] ?? state.params[p.k];
+    return `<div class="param"><span>${p.label}</span><span class="v mono" id="pv_${p.k}">${p.fmt(+v)}</span>
+      <input type="range" min="${p.min}" max="${p.max}" step="${p.step}" value="${v}" data-k="${p.k}"></div>`;
+  }).join("");
+  $("applyParams").disabled = !Object.keys(pendingParams).length;
+  renderScenes();
+}
+function renderScenes(){
+  const sc = (A.timing && A.timing.scenes) || [];
+  $("scenesGroup").style.display = sc.length ? "" : "none";
+  if (!sc.length) return;
+  const max = Math.max(...sc.map(s=>s.duration));
+  $("scenes").innerHTML = sc.map((s,i) => `<div class="scene-row ${s.duration>15?"long":""}" data-scene="${i}" title="คลิกเพื่อไปที่หน้านี้">
+    <span class="lbl">หน้า ${escapeHtml(s.label)}</span><span class="bar2"><i style="width:${s.duration/max*100}%"></i></span>
+    <span class="dur mono">${fmt(s.time).slice(0,5)} · ${s.duration.toFixed(1)}s</span></div>`).join("");
+}
+$("scenes").addEventListener("click", e => {
+  const row = e.target.closest("[data-scene]"); if (!row) return;
+  const s = A.timing.scenes[+row.dataset.scene]; seek(s.orig + 0.01, true);
+});
+$("params").addEventListener("input", e => {
+  const k = e.target.dataset.k; if (!k) return;
+  const p = PARAMS.find(x=>x.k===k), v = +e.target.value;
+  $("pv_"+k).textContent = p.fmt(v);
+  if (v === state.params[k]) delete pendingParams[k]; else pendingParams[k] = v;
+  $("applyParams").disabled = !Object.keys(pendingParams).length;
+});
+$("applyParams").onclick = async () => {
+  const heavy = PARAMS.some(p => p.heavy && pendingParams[p.k] !== undefined);
+  if (heavy && !confirm("ค่าที่เปลี่ยนต้องถอดเสียงใหม่ทั้งไฟล์ ใช้เวลาสักพัก ต่อเลยไหม?")) return;
+  if (Object.keys(overrides).length && !confirm("ที่แก้เองไว้จะถูกล้าง ต่อไหม?")) return;
+  const r = await jpost(`/api/projects/${pid}/analyze`, {params: pendingParams});
+  pendingParams = {};
+  if (r.retranscribing) return openProject(pid);
+  state = r.state; setAnalysis(r.analysis, state.overrides); toast("วิเคราะห์ใหม่แล้ว");
+};
+$("resetOverrides").onclick = () => {
+  overrides = {}; intervals = computeIntervals(); renderTranscript(); renderSide(); drawTimeline();
+  saveOverrides();
+};
+$("editScript").onclick = () => { $("scriptEdit").value = state.script || ""; $("scriptModal").classList.add("show"); };
+$("saveScript").onclick = async () => {
+  const r = await jpost(`/api/projects/${pid}/analyze`, {script: $("scriptEdit").value});
+  closeModal("scriptModal"); state = r.state; setAnalysis(r.analysis, state.overrides); toast("อัปเดตสคริปต์แล้ว");
+};
+$("retrans").onclick = async () => {
+  if (!confirm("ถอดเสียงใหม่ทั้งไฟล์? (ที่แก้เองจะถูกล้าง)")) return;
+  await jpost(`/api/projects/${pid}/retranscribe`, {}); openProject(pid);
+};
+
+// ---------- playback ----------
+function setPreview(on){ preview = on; $("modeCut").classList.toggle("on", on); $("modeOrig").classList.toggle("on", !on); drawTimeline(); }
+$("modeCut").onclick = () => setPreview(true);
+$("modeOrig").onclick = () => setPreview(false);
+function seek(t, play=false, forceOrig=false){
+  if (forceOrig && preview) setPreview(false);
+  player.currentTime = t; if (play) player.play();
+}
+$("playBtn").onclick = () => player.paused ? player.play() : player.pause();
+player.onplay = () => $("playBtn").textContent = "❚❚";
+player.onpause = () => $("playBtn").textContent = "▶";
+function chunkAt(t){ return A ? A.chunks.find(c => t >= c.start - 0.15 && t < c.end + 0.15) : null; }
+function stepChunk(dir){
+  if (!A) return; const t = player.currentTime;
+  const list = A.chunks.filter(c => !preview || isKept(c));
+  const target = dir > 0 ? list.find(c => c.start > t + 0.05) : [...list].reverse().find(c => c.end < t - 0.3);
+  if (target) seek(preview ? target.keep_start : target.start);
+}
+$("prevBtn").onclick = () => stepChunk(-1);
+$("nextBtn").onclick = () => stepChunk(1);
+
+function tick(){
+  if (A) {
+    let t = player.currentTime;
+    if (preview && !player.paused && intervals.length){
+      const inIv = intervals.find(([s,e]) => t >= s && t < e);
+      if (!inIv){
+        const next = intervals.find(([s]) => s > t);
+        if (next) { player.currentTime = next[0]; t = next[0]; } else { player.pause(); }
+      }
+    }
+    const c = chunkAt(t);
+    const idx = c ? c.idx : -1;
+    if (idx !== currentIdx){
+      currentIdx = idx;
+      document.querySelectorAll(".chunk.current").forEach(el=>el.classList.remove("current"));
+      const el = document.querySelector(`.chunk[data-idx="${idx}"]`);
+      if (el){ el.classList.add("current"); if (!player.paused) el.scrollIntoView({block:"nearest", behavior:"smooth"}); }
+      $("caption").textContent = c ? c.text : "";
+    }
+    $("timeLabel").textContent = preview ? `${fmt(editedTime(t))} / ${fmt(editedLen())}` : `${fmt(t)} / ${fmt(A.duration)}`;
+    drawPlayhead(t);
+  }
+  requestAnimationFrame(tick);
+}
+
+// ---------- timeline ----------
+const cv = $("tlcanvas"), wrap = $("tlwrap");
+let tlBase = null;
+function tlSize(){ const z = +$("zoom").value; const w = Math.max(wrap.clientWidth, 200) * z; const h = wrap.clientHeight; return {w, h}; }
+function drawTimeline(){
+  if (!A) return;
+  const {w, h} = tlSize(), dpr = devicePixelRatio || 1;
+  cv.width = w*dpr; cv.height = h*dpr; cv.style.width = w+"px"; cv.style.height = h+"px";
+  const g = cv.getContext("2d"); g.scale(dpr, dpr);
+  const X = t => t / A.duration * w;
+  g.fillStyle = "#121316"; g.fillRect(0,0,w,h);
+  // ruler
+  g.fillStyle = "#5a5c63"; g.font = "10px ui-monospace,monospace";
+  const step = [1,2,5,10,15,30,60].find(s => X(s) > 70) || 60;
+  for (let t=0; t<A.duration; t+=step){ g.fillRect(X(t),0,1,6); g.fillText(fmt(t).replace(/\.\d+$/,""), X(t)+3, 11); }
+  const top = 34, mid = top + (h-top-22)/2, amp = (h-top-22)/2;
+  // kept intervals background
+  g.fillStyle = "rgba(108,140,255,.10)";
+  intervals.forEach(([s,e]) => g.fillRect(X(s), top, Math.max(1,X(e)-X(s)), h-top-22));
+  // waveform: kept = bright, cut = dim
+  if (wave.length){
+    for (let px=0; px<w; px++){
+      const t = px / w * A.duration;
+      const v = wave[Math.min(wave.length-1, Math.floor(px / w * wave.length))] || 0;
+      const kept = intervals.some(([s,e]) => t>=s && t<e);
+      g.fillStyle = kept ? "#8fa6ff" : "#3a3c43";
+      const hh = Math.max(1, v*amp); g.fillRect(px, mid-hh, 1, hh*2);
+    }
+  }
+  // category markers
+  A.chunks.forEach(c => {
+    const cat = CAT[c.category]; if (!cat) return;
+    g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(cat.color.slice(4,-1));
+    const x0 = X(c.category==="trimmed" ? c.cut_end : c.start), x1 = X(c.end);
+    g.globalAlpha = isKept(c) && c.category!=="adlib" ? .35 : .9;
+    g.fillRect(x0, h-18, Math.max(2, x1-x0), 10);
+    g.globalAlpha = 1;
+  });
+  // หน้า (scene) + จุด "/" (beat)
+  const tm = A.timing || {scenes:[], beats:[]};
+  g.font = "600 11px var(--font), sans-serif";
+  tm.scenes.forEach(s => {
+    const x = X(s.orig);
+    g.fillStyle = "rgba(242,193,78,.55)"; g.fillRect(x, 16, 1, h-16);
+    const label = "หน้า " + s.label, tw = g.measureText(label).width + 10;
+    g.fillStyle = "#f2c14e"; g.fillRect(x, 16, tw, 15);
+    g.fillStyle = "#1a1505"; g.fillText(label, x+5, 27);
+  });
+  tm.beats.forEach(b => {
+    const x = X(b.orig);
+    g.fillStyle = "#f2c14e"; g.beginPath(); g.moveTo(x-4, 33); g.lineTo(x+4, 33); g.lineTo(x, 39); g.fill();
+    g.fillStyle = "rgba(242,193,78,.3)"; g.fillRect(x, 39, 1, h-39);
+  });
+  tlBase = g.getImageData(0,0,cv.width,cv.height);
+  $("tlInfo").textContent = `${intervals.length} ช่วงที่เก็บ`;
+}
+function drawPlayhead(t){
+  if (!tlBase || !A) return;
+  const g = cv.getContext("2d"), dpr = devicePixelRatio || 1;
+  g.setTransform(1,0,0,1,0,0); g.putImageData(tlBase, 0, 0);
+  const x = t / A.duration * cv.width;
+  g.fillStyle = "#f2c14e"; g.fillRect(x-dpr, 0, 2*dpr, cv.height);
+  // auto-scroll when zoomed
+  if (!player.paused){ const cx = x/dpr; if (cx < wrap.scrollLeft || cx > wrap.scrollLeft + wrap.clientWidth - 40) wrap.scrollLeft = cx - 60; }
+}
+cv.addEventListener("click", e => {
+  if (!A) return; const r = cv.getBoundingClientRect();
+  const t = (e.clientX - r.left) / r.width * A.duration;
+  const kept = intervals.some(([s,e]) => t>=s && t<e);
+  seek(t, false, !kept);
+});
+$("zoom").oninput = drawTimeline;
+addEventListener("resize", drawTimeline);
+
+// ---------- export ----------
+async function doExport(audioOnly){
+  if (!intervals.length) return toast("ไม่มีช่วงที่เก็บไว้");
+  toast("กำลัง export…", 0);
+  try{
+    const r = await jpost(`/api/projects/${pid}/export`, {intervals, audio_only: audioOnly});
+    toast(`เสร็จแล้ว ✓ ${fileLinks(r.files)}<div class="hint mono">${escapeHtml(r.path)}</div>`, 0);
+  }catch(e){ toast("export ไม่สำเร็จ: "+escapeHtml(e.message), 0); }
+}
+function fileLinks(files){ return (files||[]).map(f=>`<div><a href="${f.url}" style="color:var(--accent)">⬇ ${escapeHtml(f.name)}</a></div>`).join(""); }
+$("exportTiming").onclick = async () => {
+  try { const r = await jpost(`/api/projects/${pid}/export_timing`, {});
+        toast(`ไฟล์เวลา + ซับ ✓ ${fileLinks(r.files)}<div class="hint mono">${escapeHtml(r.dir)}</div>`, 0); }
+  catch(e){ toast("ไม่สำเร็จ: "+escapeHtml(e.message), 0); }
+};
+$("exportBtn").onclick = () => doExport(false);
+$("exportAudio").onclick = () => doExport(true);
+$("toast").addEventListener("click", e => { if (e.target.tagName !== "A") $("toast").style.display = "none"; });
+
+// ---------- new project ----------
+let newFile = null;
+function openNew(){ newFile = null; $("dropZone").classList.remove("has"); $("dropZone").firstChild.textContent = "ลากไฟล์เสียงหรือวิดีโอมาวางตรงนี้ หรือคลิกเพื่อเลือก"; $("scriptIn").value=""; $("createBtn").disabled = true; $("newModal").classList.add("show"); }
+$("newBtn").onclick = openNew;
+const dz = $("dropZone");
+dz.onclick = () => $("fileIn").click();
+$("fileIn").onchange = e => pickFile(e.target.files[0]);
+["dragover","dragenter"].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add("hover"); }));
+["dragleave","drop"].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove("hover"); }));
+dz.addEventListener("drop", e => {
+  for (const f of e.dataTransfer.files){
+    if (/\.txt$/i.test(f.name)) f.text().then(t => $("scriptIn").value = t); else pickFile(f);
+  }
+});
+function pickFile(f){ if (!f) return; newFile = f; dz.classList.add("has"); dz.firstChild.textContent = `🎞 ${f.name} (${(f.size/1e6).toFixed(1)} MB)`; $("createBtn").disabled = false; }
+$("scriptFile").onchange = e => e.target.files[0] && e.target.files[0].text().then(t => $("scriptIn").value = t);
+$("createBtn").onclick = async () => {
+  $("createBtn").disabled = true; $("createBtn").textContent = "กำลังอัปโหลด…";
+  const fd = new FormData(); fd.append("media", newFile); fd.append("script", $("scriptIn").value);
+  try { const r = await api("/api/projects", {method:"POST", body:fd}); closeModal("newModal"); await loadProjects(r.id); }
+  catch(e){ toast(e.message); }
+  $("createBtn").textContent = "เริ่มถอดเสียง"; $("createBtn").disabled = false;
+};
+
+// ---------- keyboard ----------
+addEventListener("keydown", e => {
+  if (e.target.matches("input,textarea,select") || document.querySelector(".overlay.show")) return;
+  if (e.code === "Space"){ e.preventDefault(); $("playBtn").click(); }
+  else if (e.key === "ArrowRight"){ e.preventDefault(); stepChunk(1); }
+  else if (e.key === "ArrowLeft"){ e.preventDefault(); stepChunk(-1); }
+  else if (e.key.toLowerCase() === "x" && currentIdx >= 0) toggleChunk(currentIdx);
+  else if (e.key.toLowerCase() === "p") setPreview(!preview);
+});
+
+loadProjects().catch(e => toast(e.message, 0));
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

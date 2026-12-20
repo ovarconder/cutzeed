@@ -19,7 +19,11 @@ cutzeed-cut = "cutzeed_worker.cli:main"
 cutzeed-editor = "cutzeed_worker.editor.server:main"
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "cutzeed-worker[editor]",
+    "httpx2>=2.18.1",
+    "pytest>=8",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -30,3 +34,6 @@ packages = ["src/cutzeed_worker"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.uv.sources]
+cutzeed-worker = { workspace = true }

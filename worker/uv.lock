@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.12'",
@@ -417,6 +417,8 @@ mlx = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "cutzeed-worker", extra = ["editor"] },
+    { name = "httpx2" },
     { name = "pytest" },
 ]
 
@@ -434,7 +436,11 @@ requires-dist = [
 provides-extras = ["mlx", "faster", "editor"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8" }]
+dev = [
+    { name = "cutzeed-worker", extras = ["editor"], editable = "." },
+    { name = "httpx2", specifier = ">=2.18.1" },
+    { name = "pytest", specifier = ">=8" },
+]
 
 [[package]]
 name = "fastapi"

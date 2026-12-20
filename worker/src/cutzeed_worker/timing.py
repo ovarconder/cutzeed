@@ -71,9 +71,12 @@ def script_pos_time(pos: int, kept: list[Chunk], script_norm: str, pad: float,
 
 
 def timing_map(chunks: list[Chunk], script: Script, intervals, pad: float,
-               keep_idx: set[int] | None = None) -> dict:
+               keep_idx: set[int] | None = None,
+               subtitle_text: dict[int, str] | None = None) -> dict:
     """เวลาเริ่ม/ความยาวของแต่ละหน้า + จุด "/" + ซับ (ในเวลาของคลิปที่ตัดแล้ว)
-    keep_idx: ท่อนที่เก็บจริง (รวมที่ผู้ใช้แก้เอง) — None = ใช้ผลของระบบ"""
+    keep_idx: ท่อนที่เก็บจริง (รวมที่ผู้ใช้แก้เอง) — None = ใช้ผลของระบบ
+    subtitle_text: ข้อความซับที่แก้แล้ว {idx: ข้อความ} (โหมดไม่มีสคริปต์)"""
+    fixed = subtitle_text or {}
     kept = [c for c in chunks if c.span is not None and
             ((c.idx in keep_idx) if keep_idx is not None else c.action == "keep")]
     kept.sort(key=lambda c: c.span[0])
@@ -83,7 +86,8 @@ def timing_map(chunks: list[Chunk], script: Script, intervals, pad: float,
         for c in sorted(kept, key=lambda c: c.idx):
             a, b = to_edited(c.speech_start, intervals), to_edited(c.keep_end(), intervals)
             if b > a:
-                out["subtitles"].append({"start": a, "end": b, "text": c.text.strip()})
+                out["subtitles"].append({"start": a, "end": b,
+                                         "text": fixed.get(c.idx, c.text).strip()})
         return out
 
     sn = script.norm_text

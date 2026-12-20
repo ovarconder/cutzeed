@@ -7,6 +7,7 @@ import json
 import os
 
 from .chunk import Chunk
+from .llm_fix import FIX_PROMPT_VERSION, FIX_SCHEMA, FIX_SYSTEM_PROMPT, build_fix_prompt
 from .llm_takes import (DECISION_SCHEMA, PROMPT_VERSION, SYSTEM_PROMPT, build_user_prompt,
                         candidates)
 
@@ -40,6 +41,67 @@ def friendly_error(e: Exception) -> str | None:
     return None
 
 
+def _key(version: int, system: str, user: str, model: str) -> dict:
+    digest = hashlib.sha256((system + "\n" + user).encode("utf-8")).hexdigest()
+    return {"v": version, "model": model, "sha256": digest}
+
+
+def _read_cache(cache_path: str, key: dict, field: str = "decisions"):
+    if not os.path.exists(cache_path):
+        return None
+    with open(cache_path, encoding="utf-8") as f:
+        cache = json.load(f)
+    return cache.get(field) if cache.get("key") == key else None
+
+
+def _call_json(system: str, user: str, schema: dict, model: str, client, log) -> tuple:
+    """เรียก Claude แบบ structured output → (dict ที่ parse แล้ว, ชื่อรุ่นที่ตอบ, token)"""
+    if client is None:
+        import anthropic
+        client = anthropic.Anthropic()
+    extra = {}
+    if model in _FALLBACK_MODELS:
+        extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
+    try:
+        with client.beta.messages.stream(
+            model=model,
+            max_tokens=64000,
+            system=system,
+            messages=[{"role": "user", "content": user}],
+            output_config={"format": {"type": "json_schema", "schema": schema}},
+            **extra,
+        ) as stream:
+            resp = stream.get_final_message()
+    except TypeError as e:
+        # SDK โยน TypeError เมื่อไม่มี credential เลย (ไม่ได้ตั้ง ANTHROPIC_API_KEY)
+        if "authentication" in str(e).lower():
+            raise LLMError("ไม่พบ API key — ใส่ ANTHROPIC_API_KEY ใน .env") from e
+        raise
+
+    if resp.stop_reason == "refusal":
+        raise LLMError("AI ปฏิเสธคำขอนี้")
+    if resp.stop_reason == "max_tokens":
+        raise LLMError("คำตอบของ AI ยาวเกินกำหนด (max_tokens)")
+    text = next((b.text for b in resp.content if b.type == "text"), "")
+    try:
+        data = json.loads(text)
+    except ValueError as e:
+        raise LLMError(f"อ่านคำตอบของ AI ไม่ได้: {e}") from e
+    usage = getattr(resp, "usage", None)
+    tokens = {"input": getattr(usage, "input_tokens", None),
+              "output": getattr(usage, "output_tokens", None)}
+    log(f"[AI] เสร็จ (token เข้า {tokens['input']}, ออก {tokens['output']})")
+    return data, getattr(resp, "model", model), tokens
+
+
+def _write_cache(cache_path: str, key: dict, field: str, value, model: str, tokens: dict):
+    with open(cache_path, "w", encoding="utf-8") as f:
+        json.dump({"key": key, "model": model, "usage": tokens, field: value},
+                  f, ensure_ascii=False, indent=1)
+
+
+# ---------------------------------------------------------------- ตัดสินเทค
+
 def _prepare(chunks: list[Chunk], model: str | None):
     """→ (ท่อนที่ส่ง, prompt, cache key) หรือ None ถ้าไม่มีท่อนที่มีเนื้อหา"""
     cands = candidates(chunks)
@@ -47,16 +109,7 @@ def _prepare(chunks: list[Chunk], model: str | None):
         return None
     model = model_name(model)
     user = build_user_prompt(cands)
-    digest = hashlib.sha256((SYSTEM_PROMPT + "\n" + user).encode("utf-8")).hexdigest()
-    return cands, user, {"v": PROMPT_VERSION, "model": model, "sha256": digest}
-
-
-def _read_cache(cache_path: str, key: dict) -> list[dict] | None:
-    if not os.path.exists(cache_path):
-        return None
-    with open(cache_path, encoding="utf-8") as f:
-        cache = json.load(f)
-    return cache["decisions"] if cache.get("key") == key else None
+    return cands, user, _key(PROMPT_VERSION, SYSTEM_PROMPT, user, model)
 
 
 def cached_decisions(chunks: list[Chunk], cache_path: str,
@@ -76,50 +129,47 @@ def decide_takes(chunks: list[Chunk], cache_path: str, model: str | None = None,
     if prep is None:
         return []
     cands, user, key = prep
-    model = key["model"]
     cached = _read_cache(cache_path, key)
     if cached is not None:
         log(f"[cache] ใช้ผลตัดสินของ AI เดิม ({len(cached)} ท่อน)")
         return cached
+    log(f"[AI] ให้ {key['model']} ตัดสินเทค {len(cands)} ท่อน")
+    data, served, tokens = _call_json(SYSTEM_PROMPT, user, DECISION_SCHEMA, key["model"],
+                                      client, log)
+    if not isinstance(data, dict) or not isinstance(data.get("decisions"), list):
+        raise LLMError("อ่านคำตอบของ AI ไม่ได้: ไม่มี decisions")
+    _write_cache(cache_path, key, "decisions", data["decisions"], served, tokens)
+    return data["decisions"]
 
-    if client is None:
-        import anthropic
-        client = anthropic.Anthropic()
-    log(f"[AI] ให้ {model} ตัดสินเทค {len(cands)} ท่อน")
-    extra = {}
-    if model in _FALLBACK_MODELS:
-        extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
-    try:
-        with client.beta.messages.stream(
-            model=model,
-            max_tokens=64000,
-            system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": user}],
-            output_config={"format": {"type": "json_schema", "schema": DECISION_SCHEMA}},
-            **extra,
-        ) as stream:
-            resp = stream.get_final_message()
-    except TypeError as e:
-        # SDK โยน TypeError เมื่อไม่มี credential เลย (ไม่ได้ตั้ง ANTHROPIC_API_KEY)
-        if "authentication" in str(e).lower():
-            raise LLMError("ไม่พบ API key — ใส่ ANTHROPIC_API_KEY ใน .env") from e
-        raise
 
-    if resp.stop_reason == "refusal":
-        raise LLMError("AI ปฏิเสธคำขอนี้")
-    if resp.stop_reason == "max_tokens":
-        raise LLMError("คำตอบของ AI ยาวเกินกำหนด (max_tokens)")
-    text = next((b.text for b in resp.content if b.type == "text"), "")
-    try:
-        decisions = json.loads(text)["decisions"]
-    except (ValueError, KeyError, TypeError) as e:
-        raise LLMError(f"อ่านคำตอบของ AI ไม่ได้: {e}") from e
+# ---------------------------------------------------------------- แก้คำผิดในซับ
 
-    usage = getattr(resp, "usage", None)
-    tokens = {"input": getattr(usage, "input_tokens", None),
-              "output": getattr(usage, "output_tokens", None)}
-    log(f"[AI] เสร็จ (token เข้า {tokens['input']}, ออก {tokens['output']})")
-    with open(cache_path, "w", encoding="utf-8") as f:
-        json.dump({"key": key, "model": getattr(resp, "model", model), "usage": tokens,
-                   "decisions": decisions}, f, ensure_ascii=False, indent=1)
-    return decisions
+def _fix_prepare(chunks: list[Chunk], context: str, model: str | None):
+    model = model_name(model)
+    user = build_fix_prompt(chunks, context)
+    return user, _key(FIX_PROMPT_VERSION, FIX_SYSTEM_PROMPT, user, model)
+
+
+def cached_fixes(chunks: list[Chunk], context: str, cache_path: str,
+                 model: str | None = None) -> list[dict] | None:
+    """ผลแก้ซับที่เคย cache ไว้ (ไม่เรียก API) — None = ยังไม่เคยแก้ด้วย transcript/บริบท/รุ่นนี้"""
+    return _read_cache(cache_path, _fix_prepare(chunks, context, model)[1], "fixes")
+
+
+def fix_subtitles(chunks: list[Chunk], context: str, cache_path: str, model: str | None = None,
+                  client=None, log=print) -> list[dict]:
+    """ให้ Claude แก้คำที่ถอดเสียงผิด → [{idx, text}] (คำตอบดิบ — กรองด้วย llm_fix.accept_fixes)"""
+    if not any(c.text.strip() for c in chunks):
+        return []
+    user, key = _fix_prepare(chunks, context, model)
+    cached = _read_cache(cache_path, key, "fixes")
+    if cached is not None:
+        log(f"[cache] ใช้ผลแก้ซับของ AI เดิม ({len(cached)} ท่อน)")
+        return cached
+    log(f"[AI] ให้ {key['model']} แก้คำผิดในซับ")
+    data, served, tokens = _call_json(FIX_SYSTEM_PROMPT, user, FIX_SCHEMA, key["model"],
+                                      client, log)
+    if not isinstance(data, dict) or not isinstance(data.get("fixes"), list):
+        raise LLMError("อ่านคำตอบของ AI ไม่ได้: ไม่มี fixes")
+    _write_cache(cache_path, key, "fixes", data["fixes"], served, tokens)
+    return data["fixes"]

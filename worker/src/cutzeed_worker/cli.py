@@ -11,7 +11,8 @@ from dotenv import find_dotenv, load_dotenv
 
 from .asr import Transcriber
 from .audio import has_video
-from .llm import DEFAULT_MODEL, LLMError, decide_takes, friendly_error
+from .llm import DEFAULT_MODEL, LLMError, decide_takes, fix_subtitles, friendly_error
+from .llm_fix import accept_fixes
 from .pipeline import (Params, analyze, get_chunks, report_text, write_fcpxml,
                        write_timing_files)
 from .render import render
@@ -25,6 +26,18 @@ def llm_decisions(chunks, cache_path: str, model: str | None):
         print(f"⚠ {friendly_error(e)}")
     print("  → ตัดแค่ช่วงเงียบ/เอ่อ แทน")
     return None
+
+
+def llm_fixes(chunks, context: str, cache_path: str, model: str | None) -> dict[int, str]:
+    """ให้ AI แก้คำผิดในซับ; ใช้ไม่ได้ → {} (ใช้ข้อความจากการถอดเสียงตามเดิม)"""
+    try:
+        fixes = accept_fixes(chunks, fix_subtitles(chunks, context, cache_path, model), context)
+        print(f"[AI] แก้ซับ {len(fixes)} ท่อน")
+        return fixes
+    except (LLMError, anthropic.AnthropicError) as e:
+        print(f"⚠ {friendly_error(e)}")
+        print("  → ใช้ซับจากการถอดเสียงตามเดิม")
+        return {}
 
 
 def main(argv=None):
@@ -47,6 +60,9 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="ทำรายงานอย่างเดียว ไม่ render")
     ap.add_argument("--no-llm", action="store_true",
                     help="ไม่มีสคริปต์ก็ไม่ใช้ AI (ตัดแค่ช่วงเงียบกับ เอ่อ/อ่า)")
+    ap.add_argument("--context", default="",
+                    help="บริบทให้ AI แก้คำผิดในซับ (ไม่มีสคริปต์) เช่น ชื่อร้าน เมนู สินค้า")
+    ap.add_argument("--context-file", default=None, help="อ่านบริบทจากไฟล์ .txt")
     ap.add_argument("--llm-model", default=None,
                     help=f"รุ่น Claude ที่ใช้ตัดสินเทค (ค่าเริ่ม: env LLM_MODEL หรือ {DEFAULT_MODEL})")
     args = ap.parse_args(argv)
@@ -75,7 +91,15 @@ def main(argv=None):
     else:
         print("[3/3] ไม่มีสคริปต์ → ให้ AI ตัดสินเทคซ้ำ")
         decisions = llm_decisions(chunks, p("_llm.json"), args.llm_model)
-    res = analyze(chunks, duration, script_text, params, decisions=decisions)
+    fixes = {}
+    if not script_text.strip() and not args.no_llm:
+        context = args.context
+        if args.context_file:
+            with open(args.context_file, encoding="utf-8") as f:
+                context = f"{context}\n{f.read()}".strip()
+        fixes = llm_fixes(chunks, context, p("_llm_fix.json"), args.llm_model)
+    res = analyze(chunks, duration, script_text, params, decisions=decisions,
+                  subtitle_text=fixes)
     report = report_text(os.path.basename(inp), res)
     print("\n" + report)
     with open(p("_report.txt"), "w", encoding="utf-8") as f:

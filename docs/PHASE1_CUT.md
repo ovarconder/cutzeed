@@ -6,12 +6,13 @@ cd worker
 uv run --extra mlx cutzeed-cut ../samples/voice.m4a ../samples/script.txt          # render + รายงาน
 uv run --extra mlx cutzeed-cut ../samples/clip.mp4 ../samples/script.txt --dry-run # รายงานอย่างเดียว
 uv run --extra mlx cutzeed-cut ../samples/clip.mp4                                 # ไม่มีสคริปต์: AI ตัดสินเทคซ้ำ (ต้องมี ANTHROPIC_API_KEY ใน .env)
+uv run --extra mlx cutzeed-cut ../samples/clip.mp4 --context "ร้านครัวคุณยาย เมนูต้มยำ" # ไม่มีสคริปต์ + ให้ AI แก้คำผิดในซับตามบริบท
 uv run --extra mlx cutzeed-cut ../samples/clip.mp4 --no-llm                        # ไม่มีสคริปต์ + ไม่ใช้ AI: ตัดแค่ช่วงเงียบ/เอ่อ
 uv run --extra editor --extra mlx cutzeed-editor                                   # หน้าแก้ไข http://localhost:5555
 ```
 (Mac ชิป M ใช้ `--extra mlx`, เครื่องอื่นใช้ `--extra faster`)
 ผลลัพธ์ข้างไฟล์ต้นฉบับ: `_cut.mp4|wav`, `_report.txt`, `_cuts.json`, `_transcript.json` (cache),
-`_timing.json`, `.srt`, `_durations.txt` (ถ้าสคริปต์มีเลขหน้า), `_llm.json` (cache ผลตัดสินของ AI, โหมดไม่มีสคริปต์)
+`_timing.json`, `.srt`, `_durations.txt` (ถ้าสคริปต์มีเลขหน้า), `_llm.json` (cache ผลตัดสินของ AI, โหมดไม่มีสคริปต์), `_llm_fix.json` (cache ผลแก้ซับของ AI)
 
 ## วิธีพากย์ให้ได้ผลดี
 - พูดผิดตรงไหน หยุด เงียบ 1–2 วิ แล้วพูดประโยคนั้นใหม่ตั้งแต่ต้น

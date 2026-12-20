@@ -68,10 +68,12 @@ def get_chunks(inp: str, cache_path: str, params: Params, get_transcriber,
 
 def analyze(chunks: list[Chunk], duration: float, script_text: str, params: Params,
             overrides: dict[str, str] | None = None,
-            decisions: list[dict] | None = None) -> dict:
+            decisions: list[dict] | None = None,
+            subtitle_text: dict[int, str] | None = None) -> dict:
     """เทียบกับสคริปต์ + เลือกเทค → ผลสำหรับรายงาน/UI
     overrides: {"<idx>": "keep"|"drop"} ที่ผู้ใช้แก้เอง → ใช้กับ intervals/timing
-    decisions: ผลตัดสินของ AI (โหมดไม่มีสคริปต์) — None = ตัดแค่ filler"""
+    decisions: ผลตัดสินของ AI (โหมดไม่มีสคริปต์) — None = ตัดแค่ filler
+    subtitle_text: ข้อความซับที่ AI แก้คำผิดแล้ว {idx: ข้อความ} (โหมดไม่มีสคริปต์)"""
     script = Script.parse(script_text)
     if not script and decisions is not None:
         kept = apply_decisions(chunks, decisions)
@@ -83,7 +85,8 @@ def analyze(chunks: list[Chunk], duration: float, script_text: str, params: Para
     keep_idx = {c.idx for c in chunks if (ov.get(str(c.idx)) or c.action) == "keep"}
     final = [c for c in chunks if c.idx in keep_idx]
     intervals = build_intervals(final, duration, params.pad, params.max_pause)
-    timing = timing_map(chunks, script, intervals, params.pad, keep_idx if ov else None)
+    fixed = (subtitle_text or {}) if not script else {}
+    timing = timing_map(chunks, script, intervals, params.pad, keep_idx if ov else None, fixed)
 
     out = []
     for c in chunks:
@@ -93,6 +96,7 @@ def analyze(chunks: list[Chunk], duration: float, script_text: str, params: Para
                     "score": c.score, "action": c.action, "category": c.category,
                     "reason": c.reason, "cut_end": c.cut_end,
                     "inner_cuts": [list(x) for x in sorted(c.inner_cuts)],
+                    "text_fixed": fixed.get(c.idx),
                     "keep_start": round(ks, 3), "keep_end": round(ke, 3)})
     return {"duration": duration, "chunks": out, "intervals": intervals, "timing": timing,
             "warnings": warns, "sentences": script.sentences, "has_script": bool(script),
@@ -109,6 +113,8 @@ def report_text(name: str, res: dict) -> str:
         mark = "✓" if c["action"] == "keep" else "✗"
         lines.append(f"{mark} #{c['idx']:03d} {fmt(c['start'])}-{fmt(c['end'])} "
                      f"[{c['score']:5.1f}] {c['text']}")
+        if c.get("text_fixed"):
+            lines.append(f"        ✎ ซับ: {c['text_fixed']}")
         if c["reason"]:
             lines.append(f"        └ {c['reason']}")
     if res["warnings"]:

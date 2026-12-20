@@ -101,21 +101,45 @@ def merge_subtitles(subs: list[dict], max_chars: int = MAX_LINE_CHARS,
     return out
 
 
+MIN_CARD_SEC = 0.5       # การ์ดที่แบ่งตามเวลาจริงต้องยาวอย่างน้อยเท่านี้ (ไม่งั้นใช้สัดส่วนความยาวแทน)
+
+
+def _card_prefixes(text: str, cards: list[list[str]]) -> list[str]:
+    """ข้อความ (เว้นวรรคเดียว) ก่อนต้นการ์ดที่ 2, 3, ..."""
+    t, pos, out = re.sub(r"\s+", " ", text.strip()), 0, []
+    for card in cards[:-1]:
+        for line in card:
+            pos = t.index(line, pos) + len(line)
+        out.append(t[:pos])
+    return out
+
+
 def wrap_subtitles(subs: list[dict], max_chars: int = MAX_LINE_CHARS,
-                   max_lines: int = MAX_LINES) -> list[dict]:
+                   max_lines: int = MAX_LINES, time_at=None) -> list[dict]:
     """[{start, end, text}] → ซับที่ตัดบรรทัดแล้ว (บรรทัดคั่นด้วย \\n)
-    ข้อความยาวเกิน 1 การ์ด → แยกเป็นหลายอัน แบ่งเวลาตามสัดส่วนความยาว"""
+    ข้อความยาวเกิน 1 การ์ด → แยกเป็นหลายอัน แบ่งเวลาที่ต้นการ์ดถัดไป:
+      time_at(sub, ข้อความก่อนหน้า) → เวลาที่เริ่มพูดคำถัดไป (จากเวลารายคำจริง) หรือ None
+      ไม่มี / ได้เวลาที่ไม่สมเหตุผล → แบ่งตามสัดส่วนความยาวข้อความ"""
     out = []
     for s in subs:
         cards = split_subtitle(s["text"], max_chars, max_lines)
         if not cards:
             continue
         widths = [max(1, sum(display_width(x) for x in c)) for c in cards]
-        total, acc, t = sum(widths), 0, s["start"]
+        total, acc = sum(widths), 0
+        prefixes = _card_prefixes(s["text"], cards) if time_at and len(cards) > 1 else []
+        t = s["start"]
         for k, (card, w) in enumerate(zip(cards, widths)):
             acc += w
-            end = s["end"] if k == len(cards) - 1 else \
-                round(s["start"] + (s["end"] - s["start"]) * acc / total, 3)
+            if k == len(cards) - 1:
+                end = s["end"]
+            else:
+                end = round(s["start"] + (s["end"] - s["start"]) * acc / total, 3)
+                real = time_at(s, prefixes[k]) if prefixes else None
+                left = len(cards) - k - 1          # การ์ดที่เหลือหลังจากนี้
+                if (real is not None and real - t >= MIN_CARD_SEC
+                        and s["end"] - real >= MIN_CARD_SEC * left):
+                    end = round(real, 3)
             out.append({"start": t, "end": end, "text": "\n".join(card)})
             t = end
     return out

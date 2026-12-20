@@ -129,8 +129,9 @@ def write_timing_files(p, tm: dict) -> list[str]:
     with open(files[0], "w", encoding="utf-8") as f:
         json.dump(tm, f, ensure_ascii=False, indent=1)
     with open(files[1], "w", encoding="utf-8") as f:
-        # รวมวลีสั้นเป็นการ์ด → ตัดบรรทัดไม่ขาดกลางคำ
-        f.write(srt_text(wrap_subtitles(merge_subtitles(tm["subtitles"]))))
+        # การ์ดซับ (รวมวลีสั้น + ตัดบรรทัด + แบ่งเวลาตามเวลารายคำ) — timing.json เก่าไม่มี → คำนวณแบบสัดส่วน
+        cards = tm.get("cards") or wrap_subtitles(merge_subtitles(tm["subtitles"]))
+        f.write(srt_text(cards))
     if tm["scenes"]:
         files.append(p("_durations.txt"))
         with open(files[-1], "w", encoding="utf-8") as f:

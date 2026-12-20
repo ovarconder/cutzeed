@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 
 from .chunk import Chunk
-from .script import Script
+from .script import Script, norm
+from .subtitles import merge_subtitles, wrap_subtitles
 from .takes import script_pos_to_time
 
 
@@ -87,8 +88,8 @@ def timing_map(chunks: list[Chunk], script: Script, intervals, pad: float,
             a, b = to_edited(c.speech_start, intervals), to_edited(c.keep_end(), intervals)
             text = fixed.get(c.idx, c.text).strip()
             if b > a and text:                    # ข้อความว่าง (ผู้ใช้ลบซับ) → ไม่แสดง
-                out["subtitles"].append({"start": a, "end": b, "text": text})
-        return out
+                out["subtitles"].append({"start": a, "end": b, "text": text, "_k": ("c", c.idx)})
+        return _with_cards(out, chunks, script, kept, intervals, pad)
 
     sn = script.norm_text
     for m in script.marks:
@@ -119,7 +120,8 @@ def timing_map(chunks: list[Chunk], script: Script, intervals, pad: float,
         clean = re.sub(r"\s*/\s*", " ", text).strip()
         line = script.phrase_lines[i] if i < len(script.phrase_lines) else None
         out["subtitles"].append({"start": times[i], "end": min(nxt, times[i] + 6), "text": clean,
-                                 "line": line})       # บรรทัดในสคริปต์ (ใช้รวมวลีเป็นการ์ดซับ)
+                                 "line": line,        # บรรทัดในสคริปต์ (ใช้รวมวลีเป็นการ์ดซับ)
+                                 "_k": ("s", i)})
 
     # ท่อนนอกสคริปต์ที่ผู้ใช้กดเก็บเอง (ไม่มี span) → ใช้ข้อความจาก ASR
     if keep_idx is not None:
@@ -127,10 +129,38 @@ def timing_map(chunks: list[Chunk], script: Script, intervals, pad: float,
             if c.idx in keep_idx and c.span is None and c.text.strip():
                 a, b = to_edited(c.speech_start, intervals), to_edited(c.keep_end(), intervals)
                 if b > a:
-                    out["subtitles"].append({"start": a, "end": b, "text": c.text.strip()})
+                    out["subtitles"].append({"start": a, "end": b, "text": c.text.strip(),
+                                             "_k": ("c", c.idx)})
         out["subtitles"].sort(key=lambda x: x["start"])
         for x, y in zip(out["subtitles"], out["subtitles"][1:]):
             x["end"] = min(x["end"], y["start"])         # กันซับทับกัน
+    return _with_cards(out, chunks, script, kept, intervals, pad)
+
+
+def _with_cards(out: dict, chunks: list[Chunk], script: Script, kept: list[Chunk],
+                intervals, pad: float) -> dict:
+    """เพิ่ม out["cards"]: ซับพร้อมใช้ (รวมวลีสั้น + ตัดบรรทัด) — วลียาวที่ต้องแยกการ์ด
+    แบ่งเวลาที่จุดเริ่มพูดคำแรกของการ์ดถัดไป (เวลารายคำจาก Whisper)"""
+    by_idx = {c.idx: c for c in chunks}
+
+    def time_at(sub: dict, prefix: str) -> float | None:
+        kind, x = sub.get("_k") or (None, None)
+        if kind == "s":                       # วลีจากสคริปต์: ตำแหน่งในสคริปต์ → เวลา
+            pos = script.starts[x] + len(script.norm(prefix))
+            t = script_pos_time(pos, kept, script.norm_text, pad, lead=0.0)
+        elif kind == "c":                     # ข้อความของท่อน (ASR/ที่แก้แล้ว): เทียบสัดส่วนในท่อน
+            ct = by_idx[x].char_times
+            full = len(norm(sub["text"]))
+            if not ct or not full:
+                return None
+            t = ct[min(len(ct) - 1, round(len(norm(prefix)) / full * len(ct)))]
+        else:
+            return None
+        return None if t is None else to_edited(t, intervals)
+
+    out["cards"] = wrap_subtitles(merge_subtitles(out["subtitles"]), time_at=time_at)
+    for sub in out["subtitles"]:
+        sub.pop("_k", None)
     return out
 
 

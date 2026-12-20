@@ -93,3 +93,31 @@ def test_merge_respects_script_lines_gaps_and_duration():
     assert len(merge_subtitles([sub(0, 1, "ก่อนหยุด"), sub(1.5, 2, "หลังหยุด")])) == 2
     assert len(merge_subtitles([sub(0, 5, "ยาวมาก"), sub(5, 8, "ต่ออีก")])) == 2
     assert len(merge_subtitles([sub(0, 1, "สั้น"), sub(1.2, 2, "ต่อ")])) == 1
+
+
+def test_wrap_subtitles_uses_real_word_time():
+    text = "เลื่อนฟีดอยู่ดีๆ ก็เจอโพสต์นี้ครับ บอกว่าเวทีที่พัทยาเนี่ย ก็ปราสาทบายนแล้วคอมเมนต์ก็บอกว่า ช่วยให้เครดิตด้วย"
+    sub = {"start": 0.0, "end": 10.0, "text": text}
+    seen = []
+
+    def time_at(s, prefix):
+        seen.append(prefix)
+        return 7.0                               # คนพูดช้าช่วงแรก → การ์ดแรกยาวกว่าสัดส่วนความยาว
+    out = wrap_subtitles([sub], 30, time_at=time_at)
+    assert len(out) == 2 and out[0]["end"] == out[1]["start"] == 7.0
+    # time_at ได้ข้อความก่อนต้นการ์ดที่ 2 พอดี
+    assert text.startswith(seen[0]) and text[len(seen[0]):].strip().startswith(out[1]["text"].split("\n")[0])
+    # เวลาไม่สมเหตุผล (การ์ดสั้นเกิน / เลยท้าย / ไม่มี) → กลับไปแบ่งตามสัดส่วน
+    prop = wrap_subtitles([sub], 30)[0]["end"]
+    for bad in (0.2, 9.8, 12.0, None):
+        assert wrap_subtitles([sub], 30, time_at=lambda s, p: bad)[0]["end"] == prop
+
+
+def test_timing_cards_split_at_spoken_word():
+    """ไม่มีสคริปต์ Tomorrowland: ท่อน #3 ยาว 2 การ์ด → การ์ดที่ 2 เริ่มตอนพูด "ก็" (9.36) ไม่ใช่กลางคำ (9.81)"""
+    from conftest import fixture
+    from cutzeed_worker.pipeline import Params, analyze, load_transcript
+    chunks, duration = load_transcript(fixture("tomorrowland.asr.json"))
+    cards = analyze(chunks, duration, "", Params())["timing"]["cards"]
+    c = next(x for x in cards if x["text"].startswith("ก็ปราศาตบายน"))
+    assert abs(c["start"] - 9.364) < 0.01

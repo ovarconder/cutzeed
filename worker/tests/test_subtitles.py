@@ -121,3 +121,16 @@ def test_timing_cards_split_at_spoken_word():
     cards = analyze(chunks, duration, "", Params())["timing"]["cards"]
     c = next(x for x in cards if x["text"].startswith("ก็ปราศาตบายน"))
     assert abs(c["start"] - 9.364) < 0.01
+
+
+def test_wrap_mixed_real_and_proportional_stays_ordered():
+    text = " ".join(["คำทดสอบยาวพอสมควรนะครับ"] * 8)            # หลายการ์ด
+    calls = []
+
+    def time_at(s, prefix):
+        calls.append(prefix)
+        return 8.0 if len(calls) == 1 else None                   # การ์ดแรกพูดยาว ที่เหลือไม่มีเวลา
+    out = wrap_subtitles([{"start": 0.0, "end": 10.0, "text": text}], 30, time_at=time_at)
+    assert len(out) >= 3 and out[0]["end"] == 8.0
+    assert all(x["end"] > x["start"] for x in out) and out[-1]["end"] == 10.0
+    assert all(a["end"] == b["start"] for a, b in zip(out, out[1:]))

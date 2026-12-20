@@ -126,15 +126,14 @@ def wrap_subtitles(subs: list[dict], max_chars: int = MAX_LINE_CHARS,
         if not cards:
             continue
         widths = [max(1, sum(display_width(x) for x in c)) for c in cards]
-        total, acc = sum(widths), 0
         prefixes = _card_prefixes(s["text"], cards) if time_at and len(cards) > 1 else []
         t = s["start"]
         for k, (card, w) in enumerate(zip(cards, widths)):
-            acc += w
             if k == len(cards) - 1:
                 end = s["end"]
             else:
-                end = round(s["start"] + (s["end"] - s["start"]) * acc / total, 3)
+                # สัดส่วนความยาวของเวลาที่เหลือ (การ์ดก่อนหน้าอาจใช้เวลาจริงไปแล้ว)
+                end = round(t + (s["end"] - t) * w / sum(widths[k:]), 3)
                 real = time_at(s, prefixes[k]) if prefixes else None
                 left = len(cards) - k - 1          # การ์ดที่เหลือหลังจากนี้
                 if (real is not None and real - t >= MIN_CARD_SEC

@@ -44,6 +44,8 @@
 - [ ] **ตัดสินใจ:** render ที่ไหน (worker vs ffmpeg.wasm ในเบราว์เซอร์จาก SubZeed)
 - [ ] Next.js + Supabase: อัปโหลด (resumable), สถานะงาน, หน้าแก้ไข (ต่อยอดจาก editor local)
 - [ ] ตาราง `jobs` เป็นคิว, worker รับงาน
+  - ห้ามยก `editor/server.py` ไปทำ worker ตรงๆ: มันเก็บสถานะงานในตัวแปร global (`JOBS`, `CHUNKS`, `_transcriber`)
+    และถอดเสียงได้ทีละงาน (ใช้ได้แค่บนเครื่องคนเดียว) → worker ต้องเก็บสถานะใน DB และแยกข้อมูลแต่ละงานออกจากกัน (กฎข้อ 9 ใน CLAUDE.md)
 - [ ] บันทึกต้นทุนต่อ job (นาที ASR, token LLM, เวลา render)
 
 ## เฟส 5 — LINE OA + LIFF + ระบบสมาชิก

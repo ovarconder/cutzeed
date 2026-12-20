@@ -44,11 +44,16 @@ class FakeClient:
 
 
 DECISIONS = [
-    {"idx": 0, "action": "drop", "category": "retake", "reason": "เทคเก่า → ใช้ท่อน #2 แทน"},
-    {"idx": 2, "action": "keep", "category": "keep", "reason": ""},
-    {"idx": 3, "action": "drop", "category": "off_script", "reason": "คุยกับตัวเอง"},
-    {"idx": 4, "action": "keep", "category": "keep", "reason": ""},
+    {"idx": 0, "action": "drop", "category": "retake", "reason": "เทคเก่า → ใช้ท่อน #2 แทน",
+     "replaced_by": 2},
+    {"idx": 2, "action": "keep", "category": "keep", "reason": "", "replaced_by": None},
+    {"idx": 3, "action": "drop", "category": "off_script", "reason": "คุยกับตัวเอง",
+     "replaced_by": None},
+    {"idx": 4, "action": "keep", "category": "keep", "reason": "", "replaced_by": None},
 ]
+
+# ผลที่ทิ้งถูกตามเฉลย (โหมดสคริปต์) ของคลิป Tomorrowland
+TL_SHOULD_DROP = {0, 1, 2, 5, 6, 28, 29}
 
 
 def test_prompt_skips_filler_chunks():
@@ -77,6 +82,34 @@ def test_apply_decisions_keeps_when_unsure():
     kept = apply_decisions(chunks, bad)
     assert [c.idx for c in kept] == [0, 2, 3, 4]           # ตอบผิดรูปแบบ/ไม่ตอบ → เก็บไว้
     assert chunks[2].reason == "AI ไม่ได้ตัดสินท่อนนี้ → เก็บไว้"
+
+
+def test_long_retake_needs_evidence():
+    """ท่อนยาวที่ AI บอกว่าเป็นเทคเก่า ต้องมีท่อนที่พูดซ้ำจริง; เศษคำสั้นเชื่อ AI ได้"""
+    chunks = [chunk(0, 0, 3, "เรื่องให้เครดิตผมเห็นด้วยสุดใจครับ งั้นมาตามหาเจ้าของเดิมกัน"),
+              chunk(1, 4, 5, "วัยที่นี่ชื่อ"),
+              chunk(2, 6, 9, "เวทีนี้ชื่อ Consciencia ครับ คนออกแบบคือ Team Tomorrowland")]
+    drop = lambda i, rb: {"idx": i, "action": "drop", "category": "retake",
+                          "reason": "เทคเก่า", "replaced_by": rb}
+    kept = apply_decisions(chunks, [drop(0, 2), drop(1, 2)])
+    assert [c.idx for c in kept] == [0, 2]              # #0 ไม่ถูกพูดซ้ำใน #2 → เก็บ
+    assert "ไม่ค่อยซ้ำกัน" in chunks[0].reason
+    assert chunks[1].category == "retake"               # เศษคำสั้น → ทิ้งได้
+    kept = apply_decisions(chunks, [drop(0, None)])
+    assert 0 in [c.idx for c in kept]                   # ไม่บอกท่อนที่พูดแทน → เก็บ
+
+
+@pytest.mark.parametrize("name", ["tomorrowland.llm_v1.json", "tomorrowland.llm_v2.json"])
+def test_real_responses_never_drop_content(name):
+    """คำตอบจริงของ AI (sonnet-5-5) ทั้ง 2 รอบอยากทิ้ง #4 ที่เป็นเนื้อหาจริง → ต้องถูกกันไว้"""
+    chunks, _ = load_transcript(fixture("tomorrowland.asr.json"))
+    decisions = json.load(open(fixture(name), encoding="utf-8"))["decisions"]
+    apply_decisions(chunks, decisions)
+    dropped = {c.idx for c in chunks if c.action == "drop"}
+    assert 4 not in dropped
+    assert dropped <= TL_SHOULD_DROP                    # ไม่ทิ้งเนื้อหาจริงเลย
+    if name.endswith("v2.json"):
+        assert dropped == TL_SHOULD_DROP                # prompt v2 + replaced_by: ตรงเฉลยทุกท่อน
 
 
 def test_analyze_with_decisions_cuts_dropped_chunks():

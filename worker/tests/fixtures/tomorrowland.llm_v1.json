@@ -1,0 +1,192 @@
+{
+ "model": "claude-sonnet-5-5",
+ "prompt_version": 1,
+ "decisions": [
+  {
+   "idx": 0,
+   "action": "drop",
+   "category": "off_script",
+   "reason": "ถอดเสียงมโนจากเสียงเงียบต้นคลิป"
+  },
+  {
+   "idx": 1,
+   "action": "drop",
+   "category": "off_script",
+   "reason": "เสียงรบกวน/พูดกับตัวเอง ไม่ใช่เนื้อหา"
+  },
+  {
+   "idx": 2,
+   "action": "drop",
+   "category": "retake",
+   "reason": "พูดค้างสั้นๆ แล้วเริ่มใหม่ → ใช้ท่อน #3 แทน"
+  },
+  {
+   "idx": 3,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เปิดเรื่องครบ เทคที่สมบูรณ์"
+  },
+  {
+   "idx": 4,
+   "action": "drop",
+   "category": "retake",
+   "reason": "พูดค้างครึ่งประโยค → ใช้ท่อน #7 แทน"
+  },
+  {
+   "idx": 5,
+   "action": "drop",
+   "category": "retake",
+   "reason": "เทคเก่าพูดไม่จบ → ใช้ท่อน #7 แทน"
+  },
+  {
+   "idx": 6,
+   "action": "drop",
+   "category": "retake",
+   "reason": "เทคเก่าของชื่อเวที → ใช้ท่อน #7 แทน"
+  },
+  {
+   "idx": 7,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เทคหลังสุดที่ครบ แนะนำชื่อเวทีและผู้ออกแบบ"
+  },
+  {
+   "idx": 8,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาต่อเนื่อง ประวัติการสร้างเวที"
+  },
+  {
+   "idx": 9,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาการขนส่งเวที"
+  },
+  {
+   "idx": 10,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง พูดครบประโยค"
+  },
+  {
+   "idx": 11,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง ชื่อหน้าตรงกลาง"
+  },
+  {
+   "idx": 12,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง ธีมปีนี้"
+  },
+  {
+   "idx": 13,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง ต่อจากท่อนก่อน"
+  },
+  {
+   "idx": 14,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง ประวัติหน้ายักษ์"
+  },
+  {
+   "idx": 15,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง"
+  },
+  {
+   "idx": 16,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง ธีมปี 2009"
+  },
+  {
+   "idx": 17,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง มุกตลก"
+  },
+  {
+   "idx": 18,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง ต่อเนื่องมุก"
+  },
+  {
+   "idx": 19,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง"
+  },
+  {
+   "idx": 20,
+   "action": "keep",
+   "category": "keep",
+   "reason": "ไม่แน่ใจ เป็นส่วนของลิสต์ตัวอย่าง จึงเก็บไว้"
+  },
+  {
+   "idx": 21,
+   "action": "keep",
+   "category": "keep",
+   "reason": "ตัวอย่างหน้ายักษ์ที่อื่น"
+  },
+  {
+   "idx": 22,
+   "action": "keep",
+   "category": "keep",
+   "reason": "ตัวอย่างหน้ายักษ์ที่อื่น"
+  },
+  {
+   "idx": 23,
+   "action": "keep",
+   "category": "keep",
+   "reason": "ตัวอย่างหน้ายักษ์ที่อื่น"
+  },
+  {
+   "idx": 24,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง"
+  },
+  {
+   "idx": 25,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง มุกสฟิงซ์"
+  },
+  {
+   "idx": 26,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง สรุป"
+  },
+  {
+   "idx": 27,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง ต่อเนื่อง"
+  },
+  {
+   "idx": 28,
+   "action": "drop",
+   "category": "retake",
+   "reason": "เทคเก่า พูดซ้ำ → ใช้ท่อน #30 แทน"
+  },
+  {
+   "idx": 29,
+   "action": "drop",
+   "category": "retake",
+   "reason": "พูดค้างไม่จบ → ใช้ท่อน #30 แทน"
+  },
+  {
+   "idx": 30,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เทคหลังสุดที่พูดครบประโยค"
+  }
+ ]
+}

@@ -1,0 +1,223 @@
+{
+ "model": "claude-sonnet-5-5",
+ "prompt_version": 2,
+ "decisions": [
+  {
+   "idx": 0,
+   "action": "drop",
+   "category": "off_script",
+   "reason": "ระบบถอดเสียงมโนจากเสียงเงียบต้นคลิป",
+   "replaced_by": null
+  },
+  {
+   "idx": 1,
+   "action": "drop",
+   "category": "off_script",
+   "reason": "เสียงรบกวน/พูดกับตัวเอง ไม่ใช่เนื้อหา",
+   "replaced_by": null
+  },
+  {
+   "idx": 2,
+   "action": "drop",
+   "category": "off_script",
+   "reason": "พูดไม่จบ/เสียงลองก่อนเริ่มจริง ก่อนท่อน #3 ที่พูดครบ",
+   "replaced_by": null
+  },
+  {
+   "idx": 3,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาเปิดเรื่องครบ",
+   "replaced_by": null
+  },
+  {
+   "idx": 4,
+   "action": "drop",
+   "category": "retake",
+   "reason": "พูดไม่จบ เทคเก่า → ใช้ท่อน #7 แทน",
+   "replaced_by": 7
+  },
+  {
+   "idx": 5,
+   "action": "drop",
+   "category": "retake",
+   "reason": "พูดไม่จบ เทคเก่า → ใช้ท่อน #7 แทน",
+   "replaced_by": 7
+  },
+  {
+   "idx": 6,
+   "action": "drop",
+   "category": "retake",
+   "reason": "พูดชื่อเวทีซ้ำ → ใช้ท่อน #7 แทน",
+   "replaced_by": 7
+  },
+  {
+   "idx": 7,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เทคสมบูรณ์ แนะนำชื่อเวทีและผู้ออกแบบ",
+   "replaced_by": null
+  },
+  {
+   "idx": 8,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง",
+   "replaced_by": null
+  },
+  {
+   "idx": 9,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง",
+   "replaced_by": null
+  },
+  {
+   "idx": 10,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง",
+   "replaced_by": null
+  },
+  {
+   "idx": 11,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง",
+   "replaced_by": null
+  },
+  {
+   "idx": 12,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง",
+   "replaced_by": null
+  },
+  {
+   "idx": 13,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง",
+   "replaced_by": null
+  },
+  {
+   "idx": 14,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง",
+   "replaced_by": null
+  },
+  {
+   "idx": 15,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง",
+   "replaced_by": null
+  },
+  {
+   "idx": 16,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง",
+   "replaced_by": null
+  },
+  {
+   "idx": 17,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง",
+   "replaced_by": null
+  },
+  {
+   "idx": 18,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง",
+   "replaced_by": null
+  },
+  {
+   "idx": 19,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง",
+   "replaced_by": null
+  },
+  {
+   "idx": 20,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เริ่มยกตัวอย่าง ไม่แน่ใจจึงเก็บ",
+   "replaced_by": null
+  },
+  {
+   "idx": 21,
+   "action": "keep",
+   "category": "keep",
+   "reason": "ตัวอย่างรูปหน้า",
+   "replaced_by": null
+  },
+  {
+   "idx": 22,
+   "action": "keep",
+   "category": "keep",
+   "reason": "ตัวอย่างรูปหน้า",
+   "replaced_by": null
+  },
+  {
+   "idx": 23,
+   "action": "keep",
+   "category": "keep",
+   "reason": "ตัวอย่างรูปหน้า",
+   "replaced_by": null
+  },
+  {
+   "idx": 24,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง",
+   "replaced_by": null
+  },
+  {
+   "idx": 25,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง",
+   "replaced_by": null
+  },
+  {
+   "idx": 26,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง",
+   "replaced_by": null
+  },
+  {
+   "idx": 27,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เนื้อหาจริง",
+   "replaced_by": null
+  },
+  {
+   "idx": 28,
+   "action": "drop",
+   "category": "retake",
+   "reason": "เทคเก่า พูดซ้ำ → ใช้ท่อน #30 แทน",
+   "replaced_by": 30
+  },
+  {
+   "idx": 29,
+   "action": "drop",
+   "category": "off_script",
+   "reason": "พูดไม่จบ/ไม่ใช่เนื้อหาหลัก ก่อนเทคใหม่",
+   "replaced_by": null
+  },
+  {
+   "idx": 30,
+   "action": "keep",
+   "category": "keep",
+   "reason": "เทคสุดท้ายพูดครบ",
+   "replaced_by": null
+  }
+ ]
+}

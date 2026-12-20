@@ -109,6 +109,10 @@ def run_job(pid: str, retranscribe: bool):
         if text:
             job["last"] = text
 
+    def stage(name, **info):
+        job["step"], job["step_t"] = name, time.time()
+        job.update(info)
+
     while True:
         result, error = None, None
         try:
@@ -116,17 +120,18 @@ def run_job(pid: str, retranscribe: bool):
             mp = media_path(pid, st)
             wf = os.path.join(pdir(pid), "waveform.json")
             if not os.path.exists(wf):
+                stage("waveform")
                 log("สร้าง waveform")
                 with open(wf, "w") as f:
                     json.dump(waveform_peaks(mp), f)
             job["phase"] = "waiting"
             with _transcriber_lock:
                 job["phase"] = "transcribing"
-                if _transcriber is None:
-                    log("โหลดโมเดล Whisper (ครั้งแรกอาจโหลดไฟล์ ~1.5GB)")
+                job["model_loaded"] = _transcriber is not None
                 result = get_chunks(
                     mp, os.path.join(pdir(pid), "transcript.json"), params_of(st),
-                    get_transcriber, retranscribe=retranscribe, progress=progress, log=log)
+                    get_transcriber, retranscribe=retranscribe, progress=progress, log=log,
+                    stage=stage)
         except Exception as e:
             traceback.print_exc()
             error = e
@@ -139,6 +144,7 @@ def run_job(pid: str, retranscribe: bool):
         log("ค่าที่ใช้แบ่งท่อนเปลี่ยนระหว่างถอดเสียง → ถอดใหม่ด้วยค่าล่าสุด")
         retranscribe = rerun
         job["done"], job["total"], job["last"] = 0, 0, ""
+        job["step"], job["durs"] = None, []
 
 
 def _finish_job(pid: str, job: dict, result, error, retranscribe: bool, log):
@@ -169,11 +175,28 @@ def start_job(pid: str, retranscribe=False):
             # มีงานค้างอยู่ → ให้งานนั้นถอดใหม่อีกรอบตอนจบ (ใช้ค่าล่าสุดจาก state.json)
             job["rerun"] = job.get("rerun", False) or retranscribe
             return
-        JOBS[pid] = {"phase": "waiting", "done": 0, "total": 0, "last": "", "log": []}
+        JOBS[pid] = {"phase": "waiting", "done": 0, "total": 0, "last": "", "log": [],
+                     "t0": time.time(), "step": None, "step_t": time.time(), "durs": []}
         st = load_state(pid)
         st["status"] = "transcribing"
         save_state(pid, st)
     threading.Thread(target=run_job, args=(pid, retranscribe), daemon=True).start()
+
+
+def job_view(job: dict) -> dict:
+    """สถานะงานถอดเสียงสำหรับหน้าเว็บ: ขั้นตอน, เวลาที่ใช้, เสียงที่ถอดไปแล้ว, เวลาที่เหลือโดยประมาณ"""
+    now = time.time()
+    durs, done = job.get("durs") or [], job.get("done", 0)
+    sec_done, sec_total = sum(durs[:done]), sum(durs)
+    eta = None
+    if job.get("step") == "asr" and done >= 2 and sec_done > 0:
+        # คิดจากความเร็วถอดเสียงที่ผ่านมา (วินาทีที่ใช้ ต่อ วินาทีของเสียง)
+        eta = round((now - job["step_t"]) / sec_done * (sec_total - sec_done))
+    return {"phase": job["phase"], "step": job.get("step"), "done": done,
+            "total": job.get("total", 0), "last": job.get("last", ""), "log": job["log"][-5:],
+            "elapsed": round(now - job.get("t0", now)), "step_elapsed": round(now - job.get("step_t", now)),
+            "model_loaded": job.get("model_loaded", False),
+            "sec_done": round(sec_done, 1), "sec_total": round(sec_total, 1), "eta": eta}
 
 
 def get_loaded_chunks(pid: str, st: dict):
@@ -271,11 +294,10 @@ def get_project(pid: str):
     job = JOBS.get(pid)
     res = {"state": st, "job": None, "analysis": None}
     if job and job["phase"] in ("waiting", "transcribing"):
-        res["job"] = {k: job[k] for k in ("phase", "done", "total", "last")} | {
-            "log": job["log"][-5:]}
+        res["job"] = job_view(job)
     elif st["status"] == "transcribing" and not job:
         start_job(pid)                    # server ถูกปิดกลางคัน → เริ่มใหม่ (ใช้ cache ถ้ามี)
-        res["job"] = {"phase": "waiting", "done": 0, "total": 0, "last": "", "log": []}
+        res["job"] = job_view(JOBS[pid])
     elif st["status"] == "ready":
         if get_loaded_chunks(pid, st):
             res["analysis"] = analysis_for(pid, st)

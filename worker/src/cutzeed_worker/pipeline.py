@@ -40,9 +40,11 @@ def load_transcript(path: str) -> tuple[list[Chunk], float]:
 
 
 def get_chunks(inp: str, cache_path: str, params: Params, get_transcriber,
-               retranscribe: bool = False, progress=None, log=print):
+               retranscribe: bool = False, progress=None, log=print, stage=None):
     """ถอดเสียง (หรือโหลดจาก cache) → (chunks, duration)
-    get_transcriber: ฟังก์ชันที่คืน Transcriber (ให้ server cache โมเดลไว้ได้)"""
+    get_transcriber: ฟังก์ชันที่คืน Transcriber (ให้ server cache โมเดลไว้ได้)
+    stage(name, **info): แจ้งขั้นตอน (ให้หน้าเว็บแสดง progress) — audio, model (chunks, durs), asr"""
+    stage = stage or (lambda name, **info: None)
     key = {"v": CACHE_VERSION, "mtime": os.path.getmtime(inp), "size": os.path.getsize(inp),
            "noise_db": float(params.noise_db), "min_silence": float(params.min_silence)}
     if not retranscribe and os.path.exists(cache_path):
@@ -52,14 +54,18 @@ def get_chunks(inp: str, cache_path: str, params: Params, get_transcriber,
             log(f"[cache] ใช้ผลถอดเสียงเดิม {len(cache['chunks'])} ท่อน")
             return [Chunk.from_cache(c) for c in cache["chunks"]], cache["duration"]
     log("[1/3] โหลดเสียง + หาช่วงเงียบ")
+    stage("audio")
     audio = load_audio(inp)
     duration = len(audio) / SR
     speech = detect_speech(inp, duration, params.noise_db, params.min_silence)
     log(f"      ได้ {len(speech)} ท่อน จากเสียงยาว {fmt(duration)}")
     if progress:
         progress(0, len(speech), "")
+    stage("model", chunks=len(speech), durs=[round(e - s, 2) for s, e in speech])
+    transcriber = get_transcriber()
     log("[2/3] ถอดเสียง")
-    chunks = transcribe_chunks(audio, speech, get_transcriber(), progress, log)
+    stage("asr")
+    chunks = transcribe_chunks(audio, speech, transcriber, progress, log)
     with open(cache_path, "w", encoding="utf-8") as f:
         json.dump({"key": key, "duration": duration,
                    "chunks": [c.to_cache() for c in chunks]}, f, ensure_ascii=False, indent=1)

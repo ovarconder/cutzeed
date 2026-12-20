@@ -47,7 +47,8 @@ def test_param_change_during_transcription_reruns(project, monkeypatch):
     """เปลี่ยน noise_db ระหว่างถอดเสียง → ต้องถอดใหม่ด้วยค่าใหม่"""
     calls, gate = [], threading.Event()
 
-    def fake_get_chunks(mp, cache, params, get_tr, retranscribe=False, progress=None, log=print):
+    def fake_get_chunks(mp, cache, params, get_tr, retranscribe=False, progress=None, log=print,
+                        stage=None):
         calls.append(params.noise_db)
         if len(calls) == 1:
             gate.wait(5)                  # ค้างไว้ระหว่าง "ถอดเสียง" รอบแรก
@@ -172,3 +173,15 @@ def test_subtitle_edit_rejected_with_script(project):
     c = TestClient(s.app)
     assert c.put(f"/api/projects/{PID}/subtitle", json={"idx": 0, "text": "x"}).status_code == 400
     assert c.post(f"/api/projects/{PID}/llm_fix", json={"context": ""}).status_code == 400
+
+
+def test_job_view_reports_steps_and_eta(monkeypatch):
+    """progress ละเอียด: ขั้นตอน, เสียงที่ถอดแล้ว, เวลาที่เหลือ (จากความเร็วที่ผ่านมา)"""
+    now = [1000.0]
+    monkeypatch.setattr(s.time, "time", lambda: now[0])
+    job = {"phase": "transcribing", "log": [], "t0": 900.0, "step": "asr", "step_t": 990.0,
+           "durs": [5.0, 5.0, 10.0, 20.0], "done": 2, "total": 4, "last": "ข้อความ"}
+    v = s.job_view(job)
+    assert (v["sec_done"], v["sec_total"], v["elapsed"]) == (10.0, 40.0, 100)
+    assert v["eta"] == 30                     # 10 วิ ต่อเสียง 10 วิ → เหลือเสียง 30 วิ ≈ 30 วิ
+    assert s.job_view({**job, "done": 1})["eta"] is None      # ข้อมูลน้อยไป ยังไม่เดา

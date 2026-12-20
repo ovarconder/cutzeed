@@ -116,6 +116,14 @@ main{display:grid;grid-template-columns:minmax(300px,1fr) minmax(380px,1.5fr) 30
 .bar{width:min(480px,80vw);height:8px;background:var(--panel2);border-radius:4px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
 #progLast{color:var(--dim);max-width:600px;text-align:center;min-height:1.5em}
+#progSteps{display:flex;flex-direction:column;gap:6px;min-width:min(480px,80vw)}
+.pstep{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:baseline;color:var(--faint)}
+.pstep.now{color:var(--text)}
+.pstep.ok{color:var(--dim)}
+.pstep .ic{text-align:center}
+.pstep .sub2{grid-column:2/4;font-size:12px;color:var(--dim)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.pstep.now .ic{display:inline-block;animation:spin 1.2s linear infinite}
 #toast{position:fixed;bottom:190px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:10px 16px;border-radius:10px;display:none;z-index:20;max-width:80vw}
 kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--dim)}
 </style>
@@ -222,6 +230,7 @@ kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-b
 
 <div id="progress">
   <div id="progTitle" style="font-size:16px">กำลังถอดเสียง…</div>
+  <div id="progSteps"></div>
   <div class="bar"><i id="progBar"></i></div>
   <div class="mono hint" id="progNum"></div>
   <div id="progLast"></div>
@@ -339,13 +348,35 @@ async function openProject(id){
   setAnalysis(res.analysis, state.overrides);
 }
 
+// progress ละเอียด: ขั้นตอนทั้งหมด (เสร็จ/กำลังทำ/ยังไม่ถึง) + เวลาที่ใช้ + เวลาที่เหลือโดยประมาณ
+const dur = s => s == null ? "" : s < 60 ? `${Math.round(s)} วิ` : `${Math.floor(s/60)}:${String(Math.round(s%60)).padStart(2,"0")} นาที`;
 function showProgress(job){
   $("progress").style.display = "flex";
-  const pct = job.total ? job.done/job.total*100 : 0;
-  $("progTitle").textContent = job.phase==="waiting" ? "รอคิว / โหลดโมเดล…" : "กำลังถอดเสียง…";
+  const order = ["waveform","audio","model","asr"];
+  const cur = job.phase === "waiting" ? "queue" : job.step;
+  const ci = order.indexOf(cur);
+  const steps = [
+    ["queue", "รอคิว", "มีโปรเจกต์อื่นกำลังถอดเสียงอยู่ (ถอดได้ทีละโปรเจกต์)"],
+    ["waveform", "สร้างภาพคลื่นเสียง", ""],
+    ["audio", "โหลดเสียง + หาช่วงเงียบ", job.total ? `เจอ ${job.total} ท่อน · เสียงพูดรวม ${dur(job.sec_total)}` : ""],
+    ["model", "โหลดโมเดลถอดเสียง (Whisper)", job.model_loaded ? "โหลดไว้แล้ว" : "ครั้งแรกต้องดาวน์โหลด ~1.5GB อาจใช้หลายนาที ครั้งต่อไปเร็ว"],
+    ["asr", "ถอดเสียงทีละท่อน", job.total ? `ท่อน ${job.done} / ${job.total} · เสียง ${dur(job.sec_done)} / ${dur(job.sec_total)}` : ""],
+  ].filter(([k]) => k !== "queue" || cur === "queue");
+  $("progSteps").innerHTML = steps.map(([k, label, sub]) => {
+    const i = order.indexOf(k);
+    const state = k === cur ? "now" : (ci > i && i >= 0) ? "ok" : "";
+    const ic = state === "now" ? "◐" : state === "ok" ? "✓" : "○";
+    const right = state === "now" ? dur(job.step_elapsed) : "";
+    return `<div class="pstep ${state}"><span class="ic">${ic}</span><span>${label}</span><span class="mono hint">${right}</span>
+      ${sub && state !== "" ? `<span class="sub2">${escapeHtml(sub)}</span>` : ""}</div>`;
+  }).join("");
+  const pct = cur === "asr" && job.sec_total ? job.sec_done/job.sec_total*100 : 0;
+  $("progTitle").textContent = `กำลังเตรียมโปรเจกต์… (ใช้ไป ${dur(job.elapsed)})`;
   $("progBar").style.width = pct+"%";
-  $("progNum").textContent = job.total ? `ท่อน ${job.done} / ${job.total}` : (job.log||[]).slice(-1)[0] || "";
-  $("progLast").textContent = job.last || "";
+  $("progNum").textContent = cur === "asr"
+    ? `${pct.toFixed(0)}%` + (job.eta != null ? ` · เหลือประมาณ ${dur(job.eta)}` : " · กำลังคำนวณเวลาที่เหลือ…")
+    : (job.log||[]).slice(-1)[0] || "";
+  $("progLast").textContent = job.last ? `ล่าสุด: “${job.last}”` : "";
   $("status").textContent = "กำลังถอดเสียง";
   pollTimer = setTimeout(()=>openProject(pid), 1200);
 }

@@ -478,7 +478,7 @@ class ExportReq(BaseModel):
 
 
 def clean_overrides(ov: dict[str, str]) -> dict[str, str]:
-    return {k: v for k, v in ov.items() if v in ("keep", "drop")}
+    return {k: v for k, v in ov.items() if v in ("keep", "drop", "full")}
 
 
 def state_with_overrides(pid: str, overrides: dict[str, str] | None) -> dict:

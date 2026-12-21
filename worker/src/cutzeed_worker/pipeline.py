@@ -77,7 +77,8 @@ def analyze(chunks: list[Chunk], duration: float, script_text: str, params: Para
             decisions: list[dict] | None = None,
             subtitle_text: dict[int, str] | None = None) -> dict:
     """เทียบกับสคริปต์ + เลือกเทค → ผลสำหรับรายงาน/UI
-    overrides: {"<idx>": "keep"|"drop"} ที่ผู้ใช้แก้เอง → ใช้กับ intervals/timing
+    overrides: {"<idx>": "keep"|"drop"|"full"} ที่ผู้ใช้แก้เอง → ใช้กับ intervals/timing
+               ("full" = เก็บทั้งท่อน ไม่ตัดท้าย/ไม่ตัด เอ่อ กลางท่อน — ดึงส่วนที่ระบบตัดกลับมา)
     decisions: ผลตัดสินของ AI (โหมดไม่มีสคริปต์) — None = ตัดแค่ filler
     subtitle_text: ข้อความซับที่ AI แก้คำผิดแล้ว {idx: ข้อความ} (โหมดไม่มีสคริปต์)"""
     script = Script.parse(script_text)
@@ -88,7 +89,11 @@ def analyze(chunks: list[Chunk], duration: float, script_text: str, params: Para
     warns = coverage_warnings(kept, script)
 
     ov = overrides or {}
-    keep_idx = {c.idx for c in chunks if (ov.get(str(c.idx)) or c.action) == "keep"}
+    cut_info = {c.idx: removed_parts(c) for c in chunks}    # ส่วนที่ระบบตัด (ก่อนผู้ใช้ดึงกลับ)
+    for c in chunks:
+        if ov.get(str(c.idx)) == "full":
+            c.cut_end, c.inner_cuts = None, []
+    keep_idx = {c.idx for c in chunks if (ov.get(str(c.idx)) or c.action) in ("keep", "full")}
     final = [c for c in chunks if c.idx in keep_idx]
     intervals = build_intervals(final, duration, params.pad, params.max_pause)
     fixed = (subtitle_text or {}) if not script else {}
@@ -106,10 +111,23 @@ def analyze(chunks: list[Chunk], duration: float, script_text: str, params: Para
                     "text_fixed": fixed.get(c.idx),
                     # ข้อความซับที่ใช้จริง (ไม่มีสคริปต์: ที่แก้แล้ว + ตัดส่วนที่ตัดท้ายออก)
                     "sub_text": None if script else kept_text(c, fixed.get(c.idx, c.text)).strip(),
-                    "keep_start": round(ks, 3), "keep_end": round(ke, 3)})
+                    "keep_start": round(ks, 3), "keep_end": round(ke, 3),
+                    "full_end": round(min(duration, c.speech_end + params.pad), 3),
+                    "removed": cut_info[c.idx]})
     return {"duration": duration, "chunks": out, "intervals": intervals, "timing": timing,
             "warnings": warns, "sentences": script.sentences, "has_script": bool(script),
             "kept_seconds": round(sum(e - s for s, e in intervals), 2)}
+
+
+def removed_parts(c: Chunk) -> dict | None:
+    """ส่วนที่ระบบตัดออกจากท่อนที่เก็บไว้ (ให้ editor แสดง + ดึงกลับได้) — None = ไม่ได้ตัดอะไร"""
+    if c.action != "keep" or (c.cut_end is None and not c.inner_cuts):
+        return None
+    tail = max(0.0, c.speech_end - c.cut_end) if c.cut_end is not None else 0.0
+    kept = kept_text(c, c.text).strip()
+    cut_text = c.text.strip()[len(kept):].strip() if c.text.strip().startswith(kept) else ""
+    return {"tail_sec": round(tail, 2), "tail_text": cut_text if c.cut_end is not None else "",
+            "inner": len(c.inner_cuts), "inner_sec": round(sum(e - s for s, e in c.inner_cuts), 2)}
 
 
 def report_text(name: str, res: dict) -> str:

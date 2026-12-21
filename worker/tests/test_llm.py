@@ -257,3 +257,21 @@ def test_unsure_decisions_kept_for_user_to_choose():
     # AI บอกเองว่าไม่มั่นใจ แม้หลักฐานพอ → ไม่ตัด ให้ผู้ใช้เลือก
     apply_decisions(chunks, [{**dec[1], "sure": False}])
     assert (chunks[1].action, chunks[1].sure, chunks[1].suggest) == ("keep", False, "drop")
+
+
+def test_full_override_restores_trimmed_tail():
+    """editor "ดึงกลับ": ท่อนที่ระบบตัดท้าย → override "full" = เก็บทั้งท่อน"""
+    from cutzeed_worker.pipeline import Params, analyze
+    w0 = words_of(10.0, "ก็", "อยู่", "ด้าน", "ซ้าย", "ถึง", "ร้าน", "แล้ว", "ช่วงนี้", "เรา", "มี", "โปร", "มัน")
+    w1 = words_of(20.0, "ช่วงนี้", "เรา", "มี", "โปรโมชั่น", "นะครับ")
+    mk = lambda: [Chunk(0, 9.9, 15.0, "".join(w[2] for w in w0), w0),
+                  Chunk(1, 19.9, 22.0, "".join(w[2] for w in w1), w1)]
+    d = [{"idx": 0, "action": "drop", "category": "retake", "reason": "x", "replaced_by": 1, "sure": True}]
+    res = analyze(mk(), 25.0, "", Params(), decisions=d)
+    c0 = res["chunks"][0]
+    assert c0["category"] == "trimmed" and c0["removed"]["tail_text"] == "ช่วงนี้เรามีโปรมัน"
+    assert c0["removed"]["tail_sec"] > 1.5
+    full = analyze(mk(), 25.0, "", Params(), overrides={"0": "full"}, decisions=d)
+    assert full["kept_seconds"] > res["kept_seconds"] + 1.5
+    assert full["chunks"][0]["removed"] == c0["removed"]      # ยังบอกได้ว่าระบบเคยตัดอะไร
+    assert any("ช่วงนี้เรามีโปรมัน" in s["text"] for s in full["timing"]["subtitles"])

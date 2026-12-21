@@ -58,6 +58,14 @@ main{display:grid;grid-template-columns:minmax(300px,1fr) minmax(380px,1.5fr) 30
 .chunk .subedit button{padding:3px 8px;font-size:12px}
 .chunk .edit{grid-column:2;padding:2px 8px;font-size:12px}
 #ctxIn{width:100%;min-height:70px;resize:vertical;font-size:13px}
+.citem{display:grid;grid-template-columns:24px 1fr auto;gap:2px 6px;align-items:center;padding:5px 6px;border-radius:6px;font-size:13px}
+.citem:hover{background:var(--panel2)}
+.citem .play{padding:0 4px;font-size:11px}
+.citem .what{color:var(--dim);font-size:11px}
+.citem .ctext{grid-column:2/3;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.citem .back{grid-row:1/3;grid-column:3;padding:2px 8px;font-size:12px}
+.citem.restored .ctext{color:var(--faint)}
+#cutsList{max-height:260px;overflow:auto}
 .warn{margin:10px 6px;padding:10px;border:1px dashed #5b4a1f;border-radius:8px;color:#d9c28a;font-size:12.5px}
 .warn b{color:var(--accent)}
 
@@ -173,6 +181,11 @@ kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-b
         <div>
           <div class="stat"><span class="big mono" id="statNew">–</span><span class="from mono" id="statOld"></span></div>
           <div class="hint" id="statSub"></div>
+        </div>
+        <div class="group" id="cutsGroup">
+          <h4 id="cutsTitle">ตัดออกไปแล้ว</h4>
+          <div id="cutsList"></div>
+          <div class="hint" style="margin-top:4px">▶ ฟังส่วนที่ตัด · ตัดผิด กด "ดึงกลับ"</div>
         </div>
         <div class="group">
           <h4>จุดที่ระบบเจอ (คลิกเพื่อกรอง)</h4>
@@ -295,14 +308,15 @@ const api = async (url, opt={}) => {
 const jpost = (url, body, method="POST") => api(url, {method, headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
 let toastT; function toast(msg, ms=3500){ const t=$("toast"); t.innerHTML=msg; t.style.display="block"; clearTimeout(toastT); if(ms) toastT=setTimeout(()=>t.style.display="none", ms); }
 function closeModal(id){ $(id).classList.remove("show"); }
-const isKept = c => (overrides[c.idx] || c.action) === "keep";
+const isKept = c => ["keep", "full"].includes(overrides[c.idx] || c.action);
 
 // ---------- intervals (logic เดียวกับ build_intervals ใน python) ----------
 function computeIntervals(){
   if (!A) return [];
   // ช่วงที่ตัดกลางท่อน (inner_cuts) แบ่งท่อนเป็นชิ้น — ไม่เผื่อ pad เข้าไปในช่วงที่ตัด
-  const pieces = c => { const b = [c.keep_start];
-    (c.inner_cuts||[]).forEach(([s,e]) => b.push(s, e)); b.push(c.keep_end);
+  // override "full" = ดึงส่วนที่ระบบตัดกลับ → ทั้งท่อน
+  const pieces = c => { const full = overrides[c.idx] === "full"; const b = [c.keep_start];
+    if (!full) (c.inner_cuts||[]).forEach(([s,e]) => b.push(s, e)); b.push(full ? c.full_end : c.keep_end);
     const out = []; for (let i=0; i<b.length; i+=2) out.push([b[i], b[i+1], c.idx]); return out; };
   const iv = A.chunks.filter(isKept).flatMap(pieces).filter(x=>x[1]>x[0]).sort((a,b)=>a[0]-b[0]);
   const out = [], mp = state.params.max_pause;
@@ -520,7 +534,50 @@ async function saveOverrides(){
 }
 
 // ---------- side ----------
+// ---------- ตัดออกไปแล้ว: ทุกจุดที่ระบบตัด + ฟัง + ดึงกลับ ----------
+function cutItems(){
+  const out = [];
+  for (const c of A.chunks){
+    const ov = overrides[c.idx];
+    const label = !A.has_script && c.category === "off_script" ? "นอกเรื่อง/พูดกับตัวเอง"
+      : (CAT[c.category]||{}).label || c.category;
+    if (c.action === "drop" && (ov === undefined || ov === "keep"))
+      out.push({c, restored: ov === "keep", what: label, text: c.text || "(ไม่มีเสียงพูด)",
+                sec: c.end - c.start, at: c.start, back: "keep"});
+    else if (c.removed && isKept(c)){
+      const r = c.removed, parts = [];
+      if (r.tail_sec) parts.push(`ตัดท้าย ${r.tail_sec.toFixed(1)} วิ`);
+      if (r.inner) parts.push(`ตัด เอ่อ/พูดซ้ำ กลางท่อน ${r.inner} จุด`);
+      out.push({c, restored: ov === "full", what: parts.join(" · "),
+                text: r.tail_text || c.text, sec: r.tail_sec + r.inner_sec,
+                at: c.cut_end != null ? Math.max(c.start, c.cut_end - 1.5) : c.start, back: "full"});
+    }
+  }
+  return out;
+}
+function renderCuts(){
+  const items = cutItems(), live = items.filter(x => !x.restored);
+  $("cutsTitle").textContent = `ตัดออกไปแล้ว (${live.length} จุด · ${live.reduce((a,x)=>a+x.sec,0).toFixed(1)} วิ)`;
+  $("cutsList").innerHTML = items.map((x, i) => `<div class="citem ${x.restored?"restored":""}">
+      <button class="ghost play" data-cplay="${i}" title="ฟังจากต้นฉบับ">▶</button>
+      <span class="what">#${x.c.idx} · ${escapeHtml(x.what)}${x.restored ? " · ดึงกลับแล้ว" : ""}</span>
+      <button class="back" data-cback="${i}">${x.restored ? "ตัดเหมือนเดิม" : "ดึงกลับ"}</button>
+      <span class="ctext" title="${escapeHtml(x.text)}">${escapeHtml(x.text)}</span></div>`).join("")
+    || `<div class="hint">ยังไม่มีส่วนที่ถูกตัด</div>`;
+  $("cutsList").onclick = e => {
+    const p = e.target.closest("[data-cplay]"), b = e.target.closest("[data-cback]");
+    if (p) { const x = items[+p.dataset.cplay]; seek(x.at, true, true); }
+    if (b) { const x = items[+b.dataset.cback]; setOverride(x.c.idx, x.restored ? undefined : x.back); }
+  };
+}
+function setOverride(idx, val){
+  if (val === undefined) delete overrides[idx]; else overrides[idx] = val;
+  intervals = computeIntervals(); renderTranscript(); renderSide(); drawTimeline();
+  clearTimeout(saveT); saveT = setTimeout(saveOverrides, 400);
+}
+
 function renderSide(){
+  renderCuts();
   $("statNew").textContent = fmt(editedLen());
   $("statOld").textContent = fmt(A.duration);
   const saved = A.duration - editedLen();

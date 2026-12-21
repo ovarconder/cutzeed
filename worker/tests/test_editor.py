@@ -229,8 +229,10 @@ def test_mobile_page_and_core_js_served(project):
     for url in ("/", "/m"):                                  # หน้าหลักไฟล์เดียว (มือถือ + คอม), /m = ลิงก์เดิม
         r = c.get(url)
         assert r.status_code == 200 and "รอคุณเลือก" in r.text and "/core.js" in r.text
+        assert r.headers["cache-control"] == "no-cache"      # อัปเดตแล้วมือถือได้หน้าใหม่ทันที
     js = c.get("/core.js")
-    assert js.status_code == 200 and "intervals(" in js.text
+    assert js.status_code == 200 and "intervals(" in js.text and "sourceTime(" in js.text
+    assert js.headers["cache-control"] == "no-cache"
     adv = c.get("/advanced")                                 # โหมดละเอียด (หน้าเดิม)
     assert adv.status_code == 200 and "tlcanvas" in adv.text
 

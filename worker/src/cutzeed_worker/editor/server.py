@@ -347,9 +347,12 @@ def analysis_for(pid: str, st: dict) -> dict:
 # API
 # ----------------------------------------------------------------------------
 
-def page(name: str) -> str:
+NO_CACHE = {"Cache-Control": "no-cache"}   # อัปเดตโปรแกรมแล้ว มือถือต้องได้หน้า/สคริปต์ใหม่ทันที (ไม่ใช้ของเก่าที่จำไว้)
+
+
+def page(name: str) -> HTMLResponse:
     with open(os.path.join(HERE, name), encoding="utf-8") as f:
-        return f.read()
+        return HTMLResponse(f.read(), headers=NO_CACHE)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -372,7 +375,7 @@ def mobile():
 
 @app.get("/core.js")
 def core_js():
-    return FileResponse(os.path.join(HERE, "core.js"), media_type="text/javascript")
+    return FileResponse(os.path.join(HERE, "core.js"), media_type="text/javascript", headers=NO_CACHE)
 
 
 @app.get("/api/projects")

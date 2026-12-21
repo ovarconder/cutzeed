@@ -24,6 +24,9 @@ const CZ = {
 
   // เวลาในต้นฉบับ → เวลาในคลิปที่ตัดแล้ว
   editedTime(intervals, t){ let acc = 0; for (const [s, e] of intervals){ if (t >= e) acc += e - s; else { if (t > s) acc += t - s; break; } } return acc; },
+  // เวลาในคลิปที่ตัดแล้ว → เวลาในต้นฉบับ (ใช้ตอนลากแถบเลื่อน/ย้อน 5 วิ ในโหมด "ตัดแล้ว")
+  sourceTime(intervals, et){ let acc = 0; for (const [s, e] of intervals){ if (et <= acc + (e - s)) return s + Math.max(0, et - acc); acc += e - s; }
+    return intervals.length ? intervals[intervals.length - 1][1] : et; },
   editedLen: intervals => intervals.reduce((a, [s, e]) => a + e - s, 0),
   fmt(t){ t = Math.max(0, t || 0); const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(1).padStart(4, "0")}`; },
   dur: s => s == null ? "" : s < 60 ? `${Math.round(s)} วิ` : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")} นาที`,

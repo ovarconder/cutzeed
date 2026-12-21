@@ -9,7 +9,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E✂%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
-<script src="/core.js"></script>
+<script src="/core.js?v=2"></script>
 <style>
 /* Quiet Luxury: พื้นอุ่น 60% · พื้นผิว 30% (เส้นบาง) · สีบรอนซ์ 10% ใช้กับปุ่มหลักปุ่มเดียวเท่านั้น */
 :root{
@@ -30,7 +30,7 @@
   }
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 var(--font)}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 var(--font);overflow-x:hidden;overflow-x:clip}
 h1,h2,h3{letter-spacing:-.01em;line-height:1.3;font-weight:600}
 button{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:14px;
   padding:12px 18px;min-height:48px;cursor:pointer;transition:transform .2s var(--ease),background .2s var(--ease),border-color .2s var(--ease)}
@@ -63,8 +63,18 @@ video{display:block;width:100%;max-height:40vh;background:#000}
 .audio-art{display:none;height:120px;align-items:center;justify-content:center;font-size:36px;color:#8a857e;background:#141416}
 #caption{position:absolute;left:5%;right:5%;bottom:12px;text-align:center;font-size:17px;font-weight:600;color:#fff;
   text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.6);pointer-events:none;white-space:pre-line}
-.ctrl{display:flex;gap:10px;align-items:center;padding:12px 20px;border-bottom:1px solid var(--line)}
-.ctrl .time{flex:1;color:var(--dim)}
+.ctrl{padding:8px 20px 12px;border-bottom:1px solid var(--line)}
+.ctrl .row{display:flex;gap:10px;align-items:center}
+.ctrl .row .sp{flex:1}
+.ctrl .times{display:flex;justify-content:space-between;font-size:14px;color:var(--meta);margin:-2px 0 6px}
+#back5{padding:8px 12px;white-space:nowrap}
+/* แถบเลื่อน: นิ้วจับง่าย (พื้นที่กด 40px), เส้นบาง, ปุ่มจับสีบรอนซ์ */
+#seek{-webkit-appearance:none;appearance:none;width:100%;height:40px;min-height:0;padding:0;margin:0;border:0;background:transparent;cursor:pointer;touch-action:pan-y}
+#seek::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(var(--accent),var(--accent)) 0/var(--p,0%) 100% no-repeat,var(--surface2)}
+#seek::-moz-range-track{height:6px;border-radius:3px;background:var(--surface2)}
+#seek::-moz-range-progress{height:6px;border-radius:3px;background:var(--accent)}
+#seek::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-9px;border-radius:50%;background:var(--accent);border:3px solid var(--bg);box-shadow:0 0 0 1px var(--line)}
+#seek::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--accent);border:3px solid var(--bg)}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface)}
 .seg button{border:0;border-radius:0;background:transparent;color:var(--dim);min-height:44px;padding:8px 14px}
 .seg button.on{background:var(--accent-soft);color:var(--text);font-weight:600}
@@ -113,10 +123,10 @@ video{display:block;width:100%;max-height:40vh;background:#000}
 .sline .edit input{flex:1}
 
 /* ปุ่มหลักปุ่มเดียว ด้านล่าง (โซนนิ้วโป้ง) */
-footer{position:fixed;left:0;right:0;bottom:0;z-index:6;background:linear-gradient(rgba(0,0,0,0),var(--bg) 28%)}
-footer .in{max-width:560px;margin:0 auto;padding:18px 20px calc(14px + var(--safe-b));text-align:center}
+footer{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--bg);border-top:1px solid var(--line)}
+footer .in{max-width:560px;margin:0 auto;padding:12px 20px calc(10px + var(--safe-b));text-align:center}
 footer .primary{width:100%;font-size:18px;min-height:56px}
-footer .quiet{margin-top:4px;min-height:44px}
+footer .quiet{margin-top:2px;min-height:44px;padding:8px 12px}
 
 /* sheet */
 .sheet{position:fixed;inset:0;z-index:20;background:rgba(14,14,15,.45);display:none;align-items:flex-end;justify-content:center}
@@ -156,7 +166,8 @@ footer .quiet{margin-top:4px;min-height:44px}
   .left{position:sticky;top:96px}
   .stage{border-radius:20px;overflow:hidden}
   video{max-height:calc(100vh - 470px);min-height:240px}
-  .ctrl{padding:16px 0;border-bottom:0}
+  .ctrl{padding:10px 0 16px;border-bottom:0}
+  footer{border-top:0}
   .sum{padding:8px 0 0}
   footer{position:static;background:none}
   footer .in{padding:24px 0 0;margin:0;text-align:left}
@@ -202,9 +213,14 @@ footer .quiet{margin-top:4px;min-height:44px}
     <div id="caption"></div>
   </div>
   <div class="ctrl">
-    <button id="playBtn" aria-label="เล่นหรือหยุด">▶ เล่น</button>
-    <span class="time num" id="timeLabel"></span>
-    <div class="seg" role="group" aria-label="ฟังแบบ"><button id="modeCut" class="on">ตัดแล้ว</button><button id="modeOrig">ต้นฉบับ</button></div>
+    <input type="range" id="seek" min="0" max="1" step="0.05" value="0" aria-label="เลื่อนไปช่วงอื่นของคลิป">
+    <div class="times num"><span id="tNow">0:00.0</span><span id="tLen"></span></div>
+    <div class="row">
+      <button id="back5" aria-label="ย้อนกลับ 5 วินาที">↺ 5 วิ</button>
+      <button id="playBtn" aria-label="เล่นหรือหยุด">▶ เล่น</button>
+      <span class="sp"></span>
+      <div class="seg" role="group" aria-label="ฟังแบบ"><button id="modeCut" class="on">ตัดแล้ว</button><button id="modeOrig">ต้นฉบับ</button></div>
+    </div>
   </div>
 
   <div class="sum">
@@ -358,6 +374,7 @@ function render(){
   if (!scenes.length && tab === "pages") tab = "ask";
   renderCta(left);
   renderTab();
+  showTime();
 }
 
 // ปุ่มหลักปุ่มเดียว เปลี่ยนตามขั้นตอน: ให้ AI ช่วย → เลือกจุดที่เหลือ → บันทึกคลิป
@@ -696,11 +713,26 @@ async function fixSubs(){
 }
 
 // ---------------- ตัวเล่น ----------------
-function setPreview(on){ preview = on; rangeEnd = null; $("modeCut").classList.toggle("on", on); $("modeOrig").classList.toggle("on", !on); }
+function setPreview(on){ preview = on; rangeEnd = null; $("modeCut").classList.toggle("on", on); $("modeOrig").classList.toggle("on", !on); showTime(); }
 $("modeCut").onclick = () => setPreview(true);
 $("modeOrig").onclick = () => setPreview(false);
 $("playBtn").onclick = () => player.paused ? player.play() : player.pause();
 player.onplay = () => $("playBtn").textContent = "❚❚ หยุด";
+// เวลาที่ผู้ใช้เห็น: โหมด "ตัดแล้ว" นับตามคลิปที่ตัดแล้ว / "ต้นฉบับ" นับตามไฟล์จริง
+const viewLen = () => preview ? CZ.editedLen(intervals) : (A ? A.duration : 0);
+const toView = t => preview ? CZ.editedTime(intervals, t) : t;
+const toSource = v => preview ? CZ.sourceTime(intervals, v) : v;
+let seeking = false;
+function seekView(v){
+  rangeEnd = null;
+  player.currentTime = Math.min(Math.max(0, toSource(Math.max(0, v))), A ? A.duration : 0);
+}
+const seek = $("seek");
+seek.addEventListener("pointerdown", () => seeking = true);
+seek.addEventListener("input", () => { seeking = true; seekView(+seek.value); });
+seek.addEventListener("change", () => { seeking = false; });
+window.addEventListener("pointerup", () => seeking = false);
+$("back5").onclick = () => seekView(toView(player.currentTime) - 5);
 player.onpause = () => $("playBtn").textContent = "▶ เล่น";
 // ฟังเฉพาะช่วง (จากต้นฉบับ) แล้วหยุดเอง
 function playRange(s, e){
@@ -708,6 +740,17 @@ function playRange(s, e){
   player.currentTime = Math.max(0, s - 0.2); player.play();
   scrollTo({top: 0, behavior: "smooth"});
 }
+// แถบเลื่อน + เวลา (เรียกทุกเฟรม และตอนวิดีโอเปลี่ยนตำแหน่ง/เปลี่ยนโหมด)
+function showTime(t = player.currentTime){
+  if (!A) return;
+  const len = viewLen(), v = Math.min(toView(t), len), shown = seeking ? +seek.value : v;
+  if (+seek.max !== len) seek.max = len;
+  if (!seeking) seek.value = v;
+  seek.style.setProperty("--p", (len ? shown / len * 100 : 0) + "%");
+  $("tNow").textContent = CZ.fmt(shown); $("tLen").textContent = CZ.fmt(len);
+}
+player.addEventListener("timeupdate", () => showTime());
+player.addEventListener("seeked", () => showTime());
 function tick(){
   if (A){
     let t = player.currentTime;
@@ -720,7 +763,7 @@ function tick(){
     }
     const c = A.chunks.find(c => t >= c.start - 0.1 && t < c.end + 0.1);
     $("caption").textContent = c && (!preview || isKept(c)) ? (A.has_script ? c.text : subText(c)) : "";
-    $("timeLabel").textContent = preview ? `${CZ.fmt(CZ.editedTime(intervals, t))} / ${CZ.fmt(CZ.editedLen(intervals))}` : `${CZ.fmt(t)} / ${CZ.fmt(A.duration)}`;
+    showTime(t);
   }
   requestAnimationFrame(tick);
 }

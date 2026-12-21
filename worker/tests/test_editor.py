@@ -262,3 +262,78 @@ def test_word_fix_whole_clip_and_remembered(noscript):
     assert c.post("/api/words", json={"from": "ก", "to": "x"}).status_code == 400   # สั้นไป
     c.post("/api/words/remove", json={"from": "ปราศาต"})
     assert "ปราศาต" in c.get(f"/api/projects/{PID}").json()["analysis"]["chunks"][3]["sub_text"]
+
+
+def test_auto_ai_after_transcription(noscript, monkeypatch):
+    """ไม่มีสคริปต์ + AUTO_AI → ถอดเสียงเสร็จแล้ว AI ตัดเทค + แก้ซับต่อเอง (ตามชื่อร้านที่ใส่ตอนอัปโหลด)"""
+    st = s.load_state(PID)
+    s.save_state(PID, {**st, "context": "ร้านทดสอบ", "status": "transcribing"})
+    chunks = s.get_loaded_chunks(PID, st)
+    s.CHUNKS.clear()
+    monkeypatch.setattr(s, "get_chunks", lambda *a, **k: chunks)
+    monkeypatch.setattr(s, "AUTO_AI", True)
+    calls, gate = [], threading.Event()
+
+    def fake_takes(ch, path, progress=None):
+        calls.append("takes")
+        gate.wait(5)                                   # ค้างไว้ → ดูว่าหน้าเว็บยังเห็นเป็น "กำลังทำ"
+    monkeypatch.setattr(s, "decide_takes", fake_takes)
+    monkeypatch.setattr(s, "fix_subtitles",
+                        lambda ch, ctx, path, progress=None: calls.append(("fix", ctx)))
+    c = TestClient(s.app)
+    s.start_job(PID)
+    while not calls:
+        time.sleep(0.01)
+    j = c.get(f"/api/projects/{PID}").json()["job"]
+    assert j["phase"] == "ai" and j["step"] == "ai_takes" and j["ai"]["kind"] == "takes"
+    gate.set()
+    assert wait_job(PID) == "done"
+    assert calls == ["takes", ("fix", "ร้านทดสอบ")]
+    assert c.get(f"/api/projects/{PID}").json()["job"] is None
+
+
+def test_auto_ai_error_keeps_clip_usable(noscript, monkeypatch):
+    st = s.load_state(PID)
+    chunks = s.get_loaded_chunks(PID, st)
+    monkeypatch.setattr(s, "get_chunks", lambda *a, **k: chunks)
+    monkeypatch.setattr(s, "AUTO_AI", True)
+
+    def boom(*a, **k):
+        raise s.LLMError("ไม่พบ API key")
+    monkeypatch.setattr(s, "decide_takes", boom)
+    monkeypatch.setattr(s, "fix_subtitles", boom)
+    s.start_job(PID)
+    assert wait_job(PID) == "done"
+    assert s.load_state(PID)["status"] == "ready"
+    assert "ai_error" in s.JOBS[PID]
+
+
+def test_no_auto_ai_with_script(project, monkeypatch):
+    st = s.load_state(PID)
+    chunks = s.get_loaded_chunks(PID, st)
+    monkeypatch.setattr(s, "get_chunks", lambda *a, **k: chunks)
+    monkeypatch.setattr(s, "AUTO_AI", True)
+    monkeypatch.setattr(s, "decide_takes", lambda *a, **k: pytest.fail("ไม่ควรเรียก AI"))
+    s.start_job(PID)
+    assert wait_job(PID) == "done"
+
+
+def test_accept_all_subtitle_suggestions_and_undo(noscript, monkeypatch):
+    from test_llm_fix import FakeFixClient
+    fake = FakeFixClient([{"idx": 3, "sure": False, "text": "เลื่อนฟีดอยู่ดีๆ ก็เจอโพสต์นี้ครับ บอกว่าเวที "
+                           "Tomorrowland ที่พัทยาเนี่ย ก็ปราสาทบายนแล้วคอมเมนต์ก็บอกว่า ช่วยให้เครดิตเจ้าของเดิมด้วย"}])
+    real = s.fix_subtitles
+    monkeypatch.setattr(s, "fix_subtitles", lambda chunks, ctx, path, progress=None:
+                        real(chunks, ctx, path, client=fake, log=lambda m: None))
+    c = TestClient(s.app)
+    a = c.post(f"/api/projects/{PID}/llm_fix", json={"context": ""}).json()["analysis"]
+    sugg = {x["idx"]: x["sub_suggest"] for x in a["chunks"] if x["sub_suggest"]}
+    assert sugg
+    a = c.put(f"/api/projects/{PID}/subtitles", json={"edits": sugg}).json()["analysis"]
+    for x in a["chunks"]:
+        if x["idx"] in sugg:
+            assert x["sub_src"] == "user" and x["text_fixed"] == sugg[x["idx"]]
+    a = c.put(f"/api/projects/{PID}/subtitles",
+              json={"edits": {i: None for i in sugg}}).json()["analysis"]       # เลิกทำ
+    assert all(x["sub_src"] != "user" for x in a["chunks"])
+    assert c.put(f"/api/projects/{PID}/subtitles", json={"edits": {999: "x"}}).status_code == 404

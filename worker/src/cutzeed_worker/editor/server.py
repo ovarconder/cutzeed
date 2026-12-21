@@ -36,10 +36,12 @@ from ..llm import (LLMError, cached_decisions, cached_fixes, decide_takes, fix_s
 from ..llm_fix import clean_words, split_fixes, subtitle_texts
 from ..pipeline import Params, analyze, get_chunks, write_fcpxml, write_timing_files
 from ..render import render
+from ..timing import kept_text
 
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 DATA = os.path.expanduser("~/CutZeed")
 BACKEND, MODEL = "auto", None
+AUTO_AI = False                        # ถอดเสียงเสร็จ → ให้ AI ตัดเทค + แก้ซับต่อเองเลย (main() เปิด; test ปิดไว้ ไม่เรียก API จริง)
 
 app = FastAPI(title="CutZeed Editor")
 
@@ -141,11 +143,45 @@ def run_job(pid: str, retranscribe: bool):
             rerun = job.pop("rerun", None)
             if rerun is None:
                 _finish_job(pid, job, result, error, retranscribe, log)
-                return
+                break
         log("ค่าที่ใช้แบ่งท่อนเปลี่ยนระหว่างถอดเสียง → ถอดใหม่ด้วยค่าล่าสุด")
         retranscribe = rerun
         job["done"], job["total"], job["last"] = 0, 0, ""
         job["step"], job["durs"] = None, []
+    if job["phase"] == "ai":
+        auto_ai(pid, job, log, stage)
+
+
+def wants_auto_ai(st: dict) -> bool:
+    return AUTO_AI and not (st.get("script") or "").strip()
+
+
+def auto_ai(pid: str, job: dict, log, stage):
+    """หลังถอดเสียง (ไม่มีสคริปต์): AI หาช่วงพูดซ้ำ → AI แก้ซับตามชื่อร้านที่ใส่ตอนอัปโหลด
+    ผู้ใช้ไม่ต้องกดปุ่มเอง · ผลเดิมอยู่ใน cache → ไม่เสียเงินซ้ำ · พลาด (เช่น ไม่มี key) → ยังใช้คลิปได้ กดเองทีหลัง"""
+    try:
+        chunks = CHUNKS[pid][0]
+        context = load_state(pid).get("context") or ""
+        steps = (("ai_takes", "takes", lambda p: decide_takes(chunks, llm_path(pid), progress=p)),
+                 ("ai_fix", "fix", lambda p: fix_subtitles(chunks, context, fix_path(pid), progress=p)))
+        for name, kind, run in steps:
+            stage(name)
+            try:
+                progress = ai_start(pid, kind, None)
+            except HTTPException:                  # มีคนกดให้ AI ทำอยู่แล้ว
+                continue
+            try:
+                run(progress)
+            except Exception as e:
+                traceback.print_exc()
+                msg = friendly_error(e) or "AI ทำงานไม่สำเร็จ"
+                job["ai_error"] = msg
+                log(f"AI ({kind}): {msg}")
+            finally:
+                ai_end(pid)
+    except Exception:                              # เช่น โปรเจกต์ถูกลบระหว่างทำ
+        traceback.print_exc()
+    job["phase"] = "done"
 
 
 def _finish_job(pid: str, job: dict, result, error, retranscribe: bool, log):
@@ -164,7 +200,13 @@ def _finish_job(pid: str, job: dict, result, error, retranscribe: bool, log):
     except Exception as e:                # เช่น โปรเจกต์ถูกลบไปแล้ว
         traceback.print_exc()
         error = error or e
-    job["phase"] = "done" if error is None else "error"
+    if error is not None:
+        job["phase"] = "error"
+    else:
+        try:
+            job["phase"] = "ai" if wants_auto_ai(load_state(pid)) else "done"
+        except Exception:
+            job["phase"] = "done"
     if error is not None:
         log(f"ผิดพลาด: {error}")
 
@@ -176,7 +218,7 @@ def start_job(pid: str, retranscribe=False):
             # มีงานค้างอยู่ → ให้งานนั้นถอดใหม่อีกรอบตอนจบ (ใช้ค่าล่าสุดจาก state.json)
             job["rerun"] = job.get("rerun", False) or retranscribe
             return
-        JOBS[pid] = {"phase": "waiting", "done": 0, "total": 0, "last": "", "log": [],
+        JOBS[pid] = {"pid": pid, "phase": "waiting", "done": 0, "total": 0, "last": "", "log": [],
                      "t0": time.time(), "step": None, "step_t": time.time(), "durs": []}
         st = load_state(pid)
         st["status"] = "transcribing"
@@ -197,7 +239,8 @@ def job_view(job: dict) -> dict:
             "total": job.get("total", 0), "last": job.get("last", ""), "log": job["log"][-5:],
             "elapsed": round(now - job.get("t0", now)), "step_elapsed": round(now - job.get("step_t", now)),
             "model_loaded": job.get("model_loaded", False),
-            "sec_done": round(sec_done, 1), "sec_total": round(sec_total, 1), "eta": eta}
+            "sec_done": round(sec_done, 1), "sec_total": round(sec_total, 1), "eta": eta,
+            "ai": ai_status(job["pid"]) if job.get("pid") else None}
 
 
 def get_loaded_chunks(pid: str, st: dict):
@@ -285,10 +328,12 @@ def analysis_for(pid: str, st: dict) -> dict:
     res = analyze(chunks, duration, st["script"], params_of(st), st.get("overrides") or {},
                   decisions=decisions, subtitle_text=subs)
     edits = st.get("sub_edits") or {}
+    by_idx = {c.idx: c for c in chunks}
     for c in res["chunks"]:            # ซับท่อนนี้มาจากไหน: แก้เอง / AI / ถอดเสียง
         c["sub_src"] = ("user" if str(c["idx"]) in edits and c["text_fixed"] is not None
                         else "word" if c["idx"] in by_word else "ai" if c["idx"] in ai else None)
-        c["sub_suggest"] = suggest.get(c["idx"])      # คำแก้ที่ AI ไม่ชัวร์ (ยังใช้คำเดิมจนกว่าผู้ใช้เลือก)
+        s = suggest.get(c["idx"])          # คำแก้ที่ AI ไม่ชัวร์ (ยังใช้คำเดิมจนกว่าผู้ใช้เลือก)
+        c["sub_suggest"] = kept_text(by_idx[c["idx"]], s).strip() if s else None   # ท่อนที่ตัดท้าย → เฉพาะส่วนที่เก็บ
     res["llm"] = {"model": model_name(), "used": decisions is not None,
                   "fixed": fixes is not None, "n_fixed": len(ai), "n_suggest": len(suggest),
                   "context": context}
@@ -372,7 +417,7 @@ def get_project(pid: str):
     st = load_state(pid)
     job = JOBS.get(pid)
     res = {"state": st, "job": None, "analysis": None}
-    if job and job["phase"] in ("waiting", "transcribing"):
+    if job and job["phase"] in ("waiting", "transcribing", "ai"):
         res["job"] = job_view(job)
     elif st["status"] == "transcribing" and not job:
         start_job(pid)                    # server ถูกปิดกลางคัน → เริ่มใหม่ (ใช้ cache ถ้ามี)
@@ -479,6 +524,33 @@ def set_subtitle(pid: str, req: SubtitleReq):
     res = analysis_for(pid, st)
     return {"chunk": next(c for c in res["chunks"] if c["idx"] == req.idx),
             "timing": res["timing"]}
+
+
+class SubtitlesReq(BaseModel):
+    edits: dict[int, str | None]   # {idx: ข้อความ | None} — ใช้กับ "ใช้คำที่ AI แก้ทุกจุด" และเลิกทำ
+
+
+@app.put("/api/projects/{pid}/subtitles")
+def set_subtitles(pid: str, req: SubtitlesReq):
+    """แก้ซับหลายท่อนในครั้งเดียว (เหมือน PUT /subtitle ทีละท่อน)"""
+    st = load_state(pid)
+    if (st["script"] or "").strip():
+        raise HTTPException(400, "โปรเจกต์นี้มีสคริปต์ — แก้ข้อความที่สคริปต์แทน")
+    loaded = get_loaded_chunks(pid, st)
+    if not loaded:
+        raise HTTPException(409, "ยังถอดเสียงไม่เสร็จ")
+    known = {c.idx for c in loaded[0]}
+    edits = dict(st.get("sub_edits") or {})
+    for idx, text in req.edits.items():
+        if idx not in known:
+            raise HTTPException(404, "ไม่พบท่อนนี้")
+        if text is None:
+            edits.pop(str(idx), None)
+        else:
+            edits[str(idx)] = " ".join(text.split())[:500]
+    st["sub_edits"] = edits
+    save_state(pid, st)
+    return get_project(pid)
 
 
 @app.get("/api/projects/{pid}/ai")
@@ -635,18 +707,21 @@ def delete_project(pid: str):
 # ----------------------------------------------------------------------------
 
 def main():
-    global DATA, BACKEND, MODEL
+    global DATA, BACKEND, MODEL, AUTO_AI
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=5555)
     ap.add_argument("--data", default=DATA, help="โฟลเดอร์เก็บโปรเจกต์")
     ap.add_argument("--backend", choices=["auto", "mlx", "faster"], default="auto")
     ap.add_argument("--model", default=None)
     ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--no-auto-ai", action="store_true",
+                    help="ไม่ให้ AI ทำต่ออัตโนมัติหลังถอดเสียง (กดปุ่มเองในหน้าเว็บ)")
     ap.add_argument("--lan", action="store_true",
                     help="ให้โทรศัพท์ใน Wi-Fi เดียวกันเปิดได้ (ไม่มีรหัสผ่าน — ใช้ใน Wi-Fi บ้าน/ร้านเท่านั้น)")
     args = ap.parse_args()
     load_dotenv(find_dotenv(usecwd=True))     # ANTHROPIC_API_KEY / LLM_MODEL จาก .env
     DATA, BACKEND, MODEL = os.path.expanduser(args.data), args.backend, args.model
+    AUTO_AI = not args.no_auto_ai
     os.makedirs(os.path.join(DATA, "projects"), exist_ok=True)
     url = f"http://localhost:{args.port}"
     print(f"CutZeed Editor → {url}   (โปรเจกต์เก็บที่ {DATA})")

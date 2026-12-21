@@ -103,6 +103,9 @@ video{display:block;width:100%;max-height:40vh;background:#000}
 .item .row button{flex:1}
 .item.restored .txt{color:var(--meta)}
 .sline{padding:14px 0;border-bottom:1px solid var(--line)}
+.sugrow{display:grid;grid-template-columns:28px 1fr;gap:10px;align-items:start;padding:12px 0;border-top:1px solid var(--line);line-height:1.6;cursor:pointer}
+.sugrow input{width:24px;height:24px;min-height:0;margin:2px 0 0;accent-color:var(--accent)}
+.sugrow s{color:var(--meta)}
 .sline .t{font-size:14px;color:var(--meta)}
 .sline .s{margin-top:2px}
 .sline .src{margin-left:8px;color:var(--ok)}
@@ -307,24 +310,29 @@ async function openProject(id){
 
 function showProgress(job){
   $("ed").style.display = "none"; $("prog").style.display = "block";
-  const order = ["waveform", "audio", "model", "asr"], cur = job.phase === "waiting" ? "queue" : job.step, ci = order.indexOf(cur);
+  const order = ["waveform", "audio", "model", "asr", "ai_takes", "ai_fix"], cur = job.phase === "waiting" ? "queue" : job.step, ci = order.indexOf(cur);
+  const ai = job.ai && job.ai.running ? job.ai : null, isAi = cur === "ai_takes" || cur === "ai_fix";
+  const aiLine = ai ? (ai.stage === "writing" ? (ai.total ? `ตรวจแล้ว ${ai.done} จาก ${ai.total} ช่วง` : `ตรวจไปแล้ว ${ai.done} จุด`) : "กำลังอ่านทั้งคลิป…") : "";
   const steps = [
     ["queue", "รอคิว", "มีคลิปอื่นกำลังเตรียมอยู่ อีกสักครู่จะถึงคิว"],
     ["waveform", "เปิดไฟล์", ""],
     ["audio", "หาช่วงที่เงียบ", job.total ? `เจอ ${job.total} ช่วงที่พูด รวม ${CZ.dur(job.sec_total)}` : ""],
     ["model", "เตรียมตัวฟังเสียง", job.model_loaded ? "พร้อมแล้ว" : "ครั้งแรกจะช้าหน่อย (ดาวน์โหลดครั้งเดียว)"],
     ["asr", "ฟังทีละช่วง", job.total ? `ช่วงที่ ${job.done} จาก ${job.total}` : ""],
+    ["ai_takes", "AI หาช่วงที่พูดผิด/พูดซ้ำ", cur === "ai_takes" ? aiLine : ""],
+    ["ai_fix", "AI แก้คำที่สะกดผิดในซับ", cur === "ai_fix" ? (aiLine || (state.context ? `ตามที่คุณบอก: ${state.context}` : "")) : ""],
   ].filter(([k]) => k !== "queue" || cur === "queue");
   $("progSteps").innerHTML = steps.map(([k, label, sub]) => {
     const i = order.indexOf(k), st = k === cur ? "now" : (ci > i && i >= 0) ? "ok" : "";
     return `<div class="pstep ${st}"><span>${st === "now" ? "•" : st === "ok" ? "✓" : "○"}</span><span>${label}</span>
       <span class="meta num">${st === "now" ? CZ.dur(job.step_elapsed) : ""}</span>${sub && st ? `<span class="sub2">${CZ.esc(sub)}</span>` : ""}</div>`;
   }).join("");
-  const pct = cur === "asr" && job.sec_total ? job.sec_done / job.sec_total * 100 : 0;
-  $("progTitle").textContent = "กำลังเตรียมคลิป…";
+  const pct = cur === "asr" && job.sec_total ? job.sec_done / job.sec_total * 100
+    : isAi && ai && ai.total ? Math.min(100, ai.done / ai.total * 100) : 0;
+  $("progTitle").textContent = isAi ? "AI กำลังช่วยตัดต่อ…" : "กำลังเตรียมคลิป…";
   $("progBar").style.width = pct + "%";
-  $("progNum").textContent = cur === "asr" ? `${pct.toFixed(0)}%` + (job.eta != null ? ` · อีกประมาณ ${CZ.dur(job.eta)}` : "") : `ผ่านไป ${CZ.dur(job.elapsed)}`;
-  $("progLast").textContent = job.last ? `ได้ยินล่าสุด: “${job.last}”` : "";
+  $("progNum").textContent = isAi ? `ผ่านไป ${CZ.dur(job.elapsed)} · อีกไม่ถึงนาที` : cur === "asr" ? `${pct.toFixed(0)}%` + (job.eta != null ? ` · อีกประมาณ ${CZ.dur(job.eta)}` : "") : `ผ่านไป ${CZ.dur(job.elapsed)}`;
+  $("progLast").textContent = isAi ? "" : job.last ? `ได้ยินล่าสุด: “${job.last}”` : "";
   pollT = setTimeout(() => openProject(pid), 1500);
 }
 
@@ -427,6 +435,7 @@ function renderAsk(){
       ? `<button class="cut" data-a="drop">✂ ตัดออก</button><button data-a="keep">เก็บไว้</button>`
       : `<button data-a="ai">ใช้คำที่แก้</button><button data-a="orig">ใช้คำเดิม</button>`}</div>
     ${x.kind === "take" && !askEdit ? `<button class="quiet" id="aEdit" style="width:100%;margin-top:8px">ข้อความผิด? แก้คำแล้วเก็บไว้</button>` : ""}
+    ${x.kind === "sub" && pendingSubs().length > 1 ? `<button class="quiet" id="aAllSub" style="width:100%;margin-top:8px">ดูคำที่ AI เสนอแก้ทั้งหมดในหน้าเดียว (${pendingSubs().length})</button>` : ""}
     <div class="pager"><button class="quiet" id="aPrev" ${askPos ? "" : "disabled"}>‹ ก่อนหน้า</button>
       <button class="quiet" id="aNext">${askPos < items.length - 1 ? "ข้ามไปก่อน ›" : "จบ ›"}</button></div>
   </div>`;
@@ -434,6 +443,7 @@ function renderAsk(){
   $("aPrev").onclick = () => { askEdit = false; askPos--; renderAsk(); };
   $("aNext").onclick = () => { askEdit = false; askPos++; renderAsk(); };
   if ($("aEdit")) $("aEdit").onclick = () => { askEdit = true; renderAsk(); $("askIn").focus(); };
+  if ($("aAllSub")) $("aAllSub").onclick = () => { tab = "subs"; renderTab(); scrollToTabs(); };
   box.querySelectorAll("[data-a]").forEach(b => b.onclick = async () => {
     const a = b.dataset.a, back = askPos;
     if (a === "cancelEdit") { askEdit = false; return renderAsk(); }
@@ -574,8 +584,15 @@ function renderSubs(){
       <label class="lbl" for="ctxIn">ชื่อร้าน สินค้า หรือเมนู</label>
       <textarea id="ctxIn" rows="2" placeholder="เช่น ร้านกะเพรานายหมู ถนนสุขสวัสดิ์">${CZ.esc(llm.context || "")}</textarea>
       <button id="fixBtn" style="width:100%;margin-top:12px">✨ ให้ AI แก้คำที่สะกดผิด</button>
-      <div class="note" style="margin-top:10px">${llm.fixed ? `AI แก้ไปแล้ว ${llm.n_fixed} จุด${llm.n_suggest ? ` · มี ${llm.n_suggest} จุดที่ไม่แน่ใจ อยู่ในแท็บ "รอคุณเลือก"` : ""}` : "AI จะแก้ชื่อร้าน/เมนูที่ระบบฟังผิด ตามที่คุณพิมพ์ไว้"}</div>
+      <div class="note" style="margin-top:10px">${llm.fixed ? `AI แก้ไปแล้ว ${llm.n_fixed} จุด` : "AI จะแก้ชื่อร้าน/เมนูที่ระบบฟังผิด ตามที่คุณพิมพ์ไว้"}</div>
     </div>
+    ${pendingSubs().length ? `<div class="surface" style="margin-bottom:12px">
+      <h3 style="margin:0 0 4px;font-size:17px">AI เสนอแก้อีก ${pendingSubs().length} จุด</h3>
+      <div class="note" style="margin-bottom:12px">AI ไม่แน่ใจ เลยยังใช้คำเดิมอยู่ เอาเครื่องหมายถูกออกจากจุดที่ไม่อยากเปลี่ยน แล้วกดปุ่มด้านล่าง</div>
+      ${pendingSubs().map(c => `<label class="sugrow"><input type="checkbox" data-sug="${c.idx}" checked>
+        <span><s>${CZ.esc(subText(c))}</s><br><b>${CZ.esc(c.sub_suggest)}</b></span></label>`).join("")}
+      <button id="subAll" style="width:100%;margin-top:12px">ใช้คำที่ AI แก้ (${pendingSubs().length} จุด)</button>
+    </div>` : ""}
     <div class="surface" style="margin-bottom:12px">
       <h3 style="margin:0 0 4px;font-size:17px">แก้คำผิดทั้งคลิป</h3>
       <div class="note" style="margin-bottom:12px">เช่น ระบบเขียน “กระเภา” แต่ที่ถูกคือ “กะเพรา” แก้ครั้งเดียว ได้ทุกจุด และจำไว้ใช้กับคลิปถัดไป</div>
@@ -592,6 +609,13 @@ function renderSubs(){
     </div>
     <p class="note">แตะบรรทัดไหนก็แก้ซับเองได้</p>${rows}`;
   $("fixBtn").onclick = fixSubs;
+  if ($("subAll")){
+    const picked = () => [...box.querySelectorAll("[data-sug]:checked")].map(x => +x.dataset.sug);
+    box.querySelectorAll("[data-sug]").forEach(x => x.onchange = () => {
+      const n = picked().length; $("subAll").disabled = !n;
+      $("subAll").textContent = n ? `ใช้คำที่ AI แก้ (${n} จุด)` : "เลือกอย่างน้อย 1 จุด"; });
+    $("subAll").onclick = () => acceptAllSubs(picked());
+  }
   const wUpd = () => { const f = $("wFrom").value.trim(), n = countWord(f);
     $("wCount").textContent = f.length >= 2 ? (n ? `พบในคลิปนี้ ${n} จุด` : "ยังไม่พบคำนี้ในคลิปนี้ (บันทึกไว้ใช้กับคลิปถัดไปได้)") : "";
     $("wAdd").disabled = f.length < 2 || !$("wTo").value.trim();
@@ -618,6 +642,23 @@ async function saveSub(idx, text, fromEditor, quiet){
     A.chunks[A.chunks.findIndex(c => c.idx === idx)] = r.chunk; A.timing = r.timing;
     if (fromEditor) { editingIdx = -1; if (!quiet) toast("บันทึกซับแล้ว"); }
     render();
+  } catch (e) { toast(sorry(e), 0); }
+}
+
+// ข้อเสนอแก้ซับที่ยังไม่ได้เลือก (ท่อนที่เก็บไว้เท่านั้น)
+const pendingSubs = () => A.has_script ? [] : A.chunks.filter(c => c.sub_suggest && isKept(c) && c.sub_src !== "user");
+async function putSubs(edits){
+  const r = await jpost(`/api/projects/${pid}/subtitles`, {edits}, "PUT");
+  state = r.state; setAnalysis(r.analysis, ov);
+}
+async function acceptAllSubs(only){
+  const list = pendingSubs().filter(c => !Array.isArray(only) || only.includes(c.idx));
+  if (!list.length) return;
+  const edits = {}, undo = {};
+  for (const c of list){ edits[c.idx] = c.sub_suggest; undo[c.idx] = null; }
+  try {
+    await putSubs(edits);
+    toast(`ใช้คำที่ AI แก้แล้ว ${list.length} จุด`, 5000, {label: "เลิกทำ", run: () => putSubs(undo).catch(e => toast(sorry(e), 0))});
   } catch (e) { toast(sorry(e), 0); }
 }
 

@@ -4,128 +4,162 @@
 <meta charset="utf-8">
 <title>CutZeed</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f1012">
+<meta name="theme-color" content="#FAF9F6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E0E0F" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E✂%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="/core.js"></script>
 <style>
+/* Quiet Luxury: พื้นอุ่น 60% · พื้นผิว 30% (เส้นบาง) · สีบรอนซ์ 10% ใช้กับปุ่มหลักปุ่มเดียวเท่านั้น */
 :root{
-  --bg:#0f1012; --panel:#17181b; --panel2:#1e2024; --line:#2a2c31; --text:#e8e8ea; --dim:#9a9ca3; --faint:#62646b;
-  --accent:#f2c14e; --accent-ink:#1a1505; --red:#e8664a; --green:#3fb6a8;
-  --font:"Sukhumvit Set","Noto Sans Thai","IBM Plex Sans Thai",-apple-system,system-ui,sans-serif;
+  --bg:#FAF9F6; --surface:#FFFFFF; --surface2:#F3F1EC; --line:rgba(28,25,23,.09);
+  --text:#1C1917; --dim:#57534E; --meta:#78716C;
+  --accent:#7A5E36; --accent-ink:#FFFDF8; --accent-soft:rgba(122,94,54,.10);
+  --cut:#9B3B2A; --cut-soft:rgba(155,59,42,.08); --ok:#2F6B4F;
+  --font:"IBM Plex Sans Thai","Noto Sans Thai","Sukhumvit Set",-apple-system,system-ui,sans-serif;
   --safe-b:env(safe-area-inset-bottom,0px);
+  --ease:cubic-bezier(.2,.7,.2,1);
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0E0E0F; --surface:#1A1A1D; --surface2:#222226; --line:rgba(255,255,255,.08);
+    --text:#EDEBE7; --dim:#B5AFA8; --meta:#9C968F;
+    --accent:#C9A66B; --accent-ink:#1C1917; --accent-soft:rgba(201,166,107,.12);
+    --cut:#E59A8A; --cut-soft:rgba(229,154,138,.10); --ok:#8CC7A8;
+  }
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 var(--font)}
-button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px 14px;min-height:44px;cursor:pointer}
-button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
-button.ghost{background:transparent;border-color:transparent;color:var(--dim)}
-button.danger{background:rgba(232,102,74,.15);border-color:var(--red);color:#ffb3a3;font-weight:600}
-button:disabled{opacity:.45}
-input,textarea,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;width:100%;min-height:44px}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 var(--font)}
+h1,h2,h3{letter-spacing:-.01em;line-height:1.3;font-weight:600}
+button{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:14px;
+  padding:12px 18px;min-height:48px;cursor:pointer;transition:transform .2s var(--ease),background .2s var(--ease),border-color .2s var(--ease)}
+button:active{transform:scale(.98)}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent;font-weight:600;min-height:52px}
+button.quiet{background:transparent;border-color:transparent;color:var(--dim);text-decoration:underline;text-underline-offset:3px}
+button.cut{color:var(--cut);border-color:var(--cut);background:var(--cut-soft);font-weight:600}
+button:disabled{opacity:.5}
+input,textarea,select{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:14px;
+  padding:12px 14px;width:100%;min-height:48px}
 textarea{resize:vertical}
-.hint{font-size:13px;color:var(--faint)}
-.mono{font-variant-numeric:tabular-nums}
+label.lbl{display:block;font-weight:500;margin-bottom:8px}
+.note{color:var(--dim)}
+.meta{font-size:14px;color:var(--meta)}
+.num{font-variant-numeric:tabular-nums}
+a{color:var(--accent)}
 
-header{position:sticky;top:0;z-index:5;display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
-header b{color:var(--accent);font-size:18px}
+.page{max-width:560px;margin:0 auto}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+header .in{display:flex;gap:10px;align-items:center;padding:10px 20px}
+header .brand{font-weight:700;letter-spacing:-.02em;white-space:nowrap}
 header select{flex:1;min-width:0}
-header button{padding:8px 12px;white-space:nowrap}
+header button{white-space:nowrap}
 
 /* ตัวเล่น */
-.stage{position:sticky;top:61px;z-index:4;background:#000}
-video{display:block;width:100%;max-height:38vh;background:#000}
-.audio-art{display:none;height:110px;align-items:center;justify-content:center;font-size:40px;color:var(--faint)}
-#caption{position:absolute;left:4%;right:4%;bottom:10px;text-align:center;font-size:16px;font-weight:600;text-shadow:0 1px 3px #000,0 0 8px #000;pointer-events:none;white-space:pre-line}
-.ctrl{display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
-.ctrl .time{flex:1;color:var(--dim);font-size:14px}
-.seg{display:inline-flex;border:1px solid var(--line);border-radius:12px;overflow:hidden}
-.seg button{border:0;border-radius:0;background:transparent;color:var(--dim);font-size:14px;padding:8px 10px}
-.seg button.on{background:var(--panel2);color:var(--text)}
-#playBtn{width:52px;font-size:18px}
+.stage{position:relative;background:#000}
+video{display:block;width:100%;max-height:40vh;background:#000}
+.audio-art{display:none;height:120px;align-items:center;justify-content:center;font-size:36px;color:#8a857e;background:#141416}
+#caption{position:absolute;left:5%;right:5%;bottom:12px;text-align:center;font-size:17px;font-weight:600;color:#fff;
+  text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.6);pointer-events:none;white-space:pre-line}
+.ctrl{display:flex;gap:10px;align-items:center;padding:12px 20px;border-bottom:1px solid var(--line)}
+.ctrl .time{flex:1;color:var(--dim)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;border-radius:0;background:transparent;color:var(--dim);min-height:44px;padding:8px 14px}
+.seg button.on{background:var(--accent-soft);color:var(--text);font-weight:600}
 
-.wrap{padding:12px 12px calc(96px + var(--safe-b))}
-.sum{display:flex;align-items:baseline;gap:8px;margin:4px 0 12px}
-.sum .big{font-size:28px;font-weight:800}
-.sum .from{color:var(--faint);text-decoration:line-through}
-.sum .sub{color:var(--dim);font-size:14px}
-.box{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
-.box.accent{border-color:var(--accent)}
-.box h3{margin:0 0 6px;font-size:16px}
+.wrap{padding:20px 20px calc(150px + var(--safe-b))}
+.sum{margin:0 0 20px}
+.sum .big{font-size:34px;font-weight:700;letter-spacing:-.02em}
+.sum .from{color:var(--meta);text-decoration:line-through;margin-left:8px}
+.sum .line{color:var(--dim)}
 
-.tabs{display:flex;gap:6px;margin:4px 0 12px}
-.tabs button{flex:1;font-size:14px;padding:8px 4px}
-.tabs button.on{border-color:var(--accent);color:var(--text);background:var(--panel)}
-.tabs .n{display:inline-block;min-width:20px;padding:0 6px;margin-left:4px;border-radius:10px;background:var(--panel2);font-size:12px}
-.tabs .n.hot{background:var(--accent);color:var(--accent-ink);font-weight:700}
+.tabs{display:flex;border-bottom:1px solid var(--line);margin-bottom:20px}
+.tabs button{flex:1;border:0;border-radius:0;background:transparent;color:var(--dim);padding:10px 4px;border-bottom:2px solid transparent}
+.tabs button.on{color:var(--text);font-weight:600;border-bottom-color:var(--accent)}
+.tabs .n{display:inline-block;min-width:24px;padding:0 7px;margin-left:6px;border-radius:12px;background:var(--surface2);font-size:14px}
+.tabs .n.hot{background:var(--accent-soft);color:var(--accent);font-weight:700}
 
-/* การ์ดรอเลือก ทีละใบ */
-.card{background:var(--panel);border:1px solid var(--accent);border-radius:18px;padding:16px}
-.card .k{color:var(--dim);font-size:13px;display:flex;justify-content:space-between}
-.card .q{font-size:18px;margin:8px 0 6px}
-.card .sugg{font-size:18px;margin:4px 0 6px;color:var(--green)}
-.card .why{color:var(--dim);font-size:14px}
-.card .listen{width:100%;margin:12px 0 10px}
-.card .acts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.card .acts button{min-height:54px;font-size:17px}
-.pager{display:flex;justify-content:space-between;margin-top:10px}
-.done-all{text-align:center;padding:26px 10px;color:var(--dim)}
+.surface{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:20px}
+/* การ์ดรอเลือก ทีละจุด */
+.card .k{display:flex;justify-content:space-between;color:var(--meta);font-size:14px}
+.card .q{font-size:19px;line-height:1.6;margin:12px 0 8px}
+.card .sugg{font-size:19px;line-height:1.6;margin:4px 0 8px;color:var(--ok);font-weight:500}
+.card .why{color:var(--dim)}
+.card .listen{width:100%;margin:18px 0 12px}
+.card .acts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.card .acts button{min-height:56px;font-size:17px}
+.pager{display:flex;justify-content:space-between;margin-top:12px}
+.calm{text-align:center;padding:32px 12px;color:var(--dim)}
+.calm .big{font-size:20px;color:var(--text);font-weight:600;margin-bottom:6px}
 
 /* รายการ */
-.item{display:grid;grid-template-columns:44px 1fr auto;gap:2px 10px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line)}
-.item .play{padding:0;width:44px}
-.item .what{font-size:12px;color:var(--dim)}
-.item .txt{grid-column:2;font-size:15px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.item .act{grid-row:1/3;grid-column:3;font-size:14px;padding:8px 10px}
-.item.restored .txt{color:var(--faint)}
-.sline{padding:10px 4px;border-bottom:1px solid var(--line)}
-.sline .t{font-size:12px;color:var(--faint)}
-.sline .s{font-size:16px}
-.sline .src{font-size:11px;color:var(--green);margin-left:6px}
-.sline .edit{display:flex;gap:8px;margin-top:6px}
+.item{padding:16px 0;border-bottom:1px solid var(--line)}
+.item .top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.item .what{color:var(--meta);font-size:14px}
+.item .txt{margin:6px 0 10px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.item .row{display:flex;gap:10px}
+.item .row button{flex:1}
+.item.restored .txt{color:var(--meta)}
+.sline{padding:14px 0;border-bottom:1px solid var(--line)}
+.sline .t{font-size:14px;color:var(--meta)}
+.sline .s{margin-top:2px}
+.sline .src{margin-left:8px;color:var(--ok)}
+.sline .edit{display:flex;gap:10px;margin-top:10px}
 .sline .edit input{flex:1}
 
-footer{position:fixed;left:0;right:0;bottom:0;z-index:6;padding:10px 12px calc(10px + var(--safe-b));background:linear-gradient(transparent,var(--bg) 30%)}
-footer button{width:100%;min-height:54px;font-size:18px}
+/* ปุ่มหลักปุ่มเดียว ด้านล่าง (โซนนิ้วโป้ง) */
+footer{position:fixed;left:0;right:0;bottom:0;z-index:6;background:linear-gradient(rgba(0,0,0,0),var(--bg) 28%)}
+footer .in{max-width:560px;margin:0 auto;padding:18px 20px calc(14px + var(--safe-b));text-align:center}
+footer .primary{width:100%;font-size:18px;min-height:56px}
+footer .quiet{margin-top:4px;min-height:44px}
 
-/* sheet / ภาพรวม */
-.sheet{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.6);display:none;align-items:flex-end}
+/* sheet */
+.sheet{position:fixed;inset:0;z-index:20;background:rgba(14,14,15,.45);display:none;align-items:flex-end;justify-content:center}
 .sheet.show{display:flex}
-.sheet .in{width:100%;max-height:92vh;overflow:auto;background:var(--panel);border-radius:20px 20px 0 0;padding:18px 16px calc(18px + var(--safe-b));display:flex;flex-direction:column;gap:12px}
-.sheet h2{margin:0;font-size:20px}
-.pick{display:block;border:2px dashed var(--line);border-radius:16px;padding:22px;text-align:center;color:var(--dim)}
-.pick.has{border-color:var(--accent);color:var(--text)}
-.bar{height:10px;background:var(--panel2);border-radius:5px;overflow:hidden}
-.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
-#prog{display:none;padding:24px 16px}
-.pstep{display:grid;grid-template-columns:26px 1fr auto;gap:8px;align-items:baseline;color:var(--faint);padding:6px 0}
-.pstep.now{color:var(--text)}
+.sheet .in{width:100%;max-width:560px;max-height:92vh;overflow:auto;background:var(--bg);border-radius:24px 24px 0 0;
+  padding:24px 20px calc(20px + var(--safe-b));display:flex;flex-direction:column;gap:20px;animation:up .25s var(--ease)}
+@keyframes up{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}
+.sheet h2{margin:0;font-size:22px}
+.pick{display:block;border:1.5px dashed var(--line);border-radius:18px;padding:28px 20px;text-align:center;color:var(--dim);background:var(--surface);min-height:48px}
+.pick.has{border-style:solid;border-color:var(--accent);color:var(--text)}
+.bar{height:8px;background:var(--surface2);border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s var(--ease)}
+#prog{display:none;padding:32px 20px}
+.pstep{display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:baseline;color:var(--meta);padding:8px 0}
+.pstep.now{color:var(--text);font-weight:500}
 .pstep.ok{color:var(--dim)}
-.pstep .sub2{grid-column:2/4;font-size:13px;color:var(--dim)}
-#toast{position:fixed;left:12px;right:12px;bottom:calc(84px + var(--safe-b));z-index:30;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:none;font-size:15px}
-#empty{display:none;padding:40px 20px;text-align:center;color:var(--dim)}
-a{color:var(--accent)}
+.pstep .sub2{grid-column:2/4;color:var(--dim);font-weight:400}
+#toast{position:fixed;left:50%;transform:translateX(-50%);width:calc(100% - 40px);max-width:520px;bottom:calc(150px + var(--safe-b));z-index:30;
+  background:var(--text);color:var(--bg);border-radius:16px;padding:14px 18px;display:none;align-items:center;gap:12px}
+#toast .msg{flex:1}
+#toast button{background:transparent;color:var(--bg);border-color:rgba(255,255,255,.3);min-height:44px;padding:8px 14px;font-weight:600}
+#toast a{color:inherit;font-weight:600}
+#toast .sub{opacity:.75}
+#empty{display:none;padding:56px 24px;text-align:center}
+#empty h2{font-size:24px;margin:12px 0 8px}
 </style>
 </head>
 <body>
-<header>
-  <b>✂</b>
-  <select id="projSel" aria-label="เลือกโปรเจกต์"></select>
-  <button id="newBtn" class="primary">+ คลิปใหม่</button>
-</header>
+<div class="page">
+<header><div class="in">
+  <span class="brand">✂ CutZeed</span>
+  <select id="projSel" aria-label="เลือกคลิป"></select>
+  <button id="newBtn">＋ คลิปใหม่</button>
+</div></header>
 
 <div id="empty">
-  <p style="font-size:44px;margin:0">🎬</p>
-  <p>ยังไม่มีคลิป<br>อัดคลิปพูดผิดกี่รอบก็ได้ แล้วส่งมาให้ตัด</p>
-  <button class="primary" onclick="openNew()">+ เลือกคลิปจากเครื่อง</button>
+  <div style="font-size:40px">🎬</div>
+  <h2>ส่งคลิปแรกมาได้เลย</h2>
+  <p class="note">อัดพูดผิดกี่รอบก็ได้ ระบบตัดส่วนที่พูดผิด/พูดซ้ำให้ และใส่ซับให้ด้วย</p>
 </div>
 
 <div id="prog">
-  <h2 id="progTitle" style="margin:0 0 12px;font-size:20px">กำลังเตรียมคลิป…</h2>
+  <h2 id="progTitle" style="margin:0 0 16px;font-size:22px">กำลังเตรียมคลิป…</h2>
   <div id="progSteps"></div>
-  <div class="bar" style="margin:16px 0 8px"><i id="progBar"></i></div>
-  <div class="hint" id="progNum"></div>
-  <p class="hint" id="progLast"></p>
-  <p class="hint">ปิดหน้านี้ได้ ระบบทำต่อให้ กลับมาเปิดใหม่ก็เห็นผล</p>
+  <div class="bar" style="margin:20px 0 10px"><i id="progBar"></i></div>
+  <div class="note num" id="progNum"></div>
+  <p class="note" id="progLast"></p>
+  <p class="meta">ปิดหน้านี้ได้ ระบบทำต่อให้ กลับมาเปิดใหม่ก็เห็นผล</p>
 </div>
 
 <div id="ed" style="display:none">
@@ -135,55 +169,58 @@ a{color:var(--accent)}
     <div id="caption"></div>
   </div>
   <div class="ctrl">
-    <button id="playBtn" aria-label="เล่น/หยุด">▶</button>
-    <span class="time mono" id="timeLabel"></span>
-    <div class="seg"><button id="modeCut" class="on">ตัดแล้ว</button><button id="modeOrig">ต้นฉบับ</button></div>
+    <button id="playBtn" aria-label="เล่นหรือหยุด">▶ เล่น</button>
+    <span class="time num" id="timeLabel"></span>
+    <div class="seg" role="group" aria-label="ฟังแบบ"><button id="modeCut" class="on">ตัดแล้ว</button><button id="modeOrig">ต้นฉบับ</button></div>
   </div>
 
   <div class="wrap">
-    <div class="sum"><span class="big mono" id="sumNew"></span><span class="from mono" id="sumOld"></span><span class="sub" id="sumSub"></span></div>
-
-    <div class="box accent" id="aiBox" style="display:none">
-      <h3>🤖 ให้ AI หาเทคซ้ำ</h3>
-      <div class="hint" style="margin-bottom:10px">คลิปนี้ไม่มีสคริปต์ ตอนนี้ตัดแค่ช่วงเงียบ/เอ่อ — ให้ AI ฟังว่าตรงไหนพูดซ้ำ/พูดผิด (ประมาณ 10–30 วิ)</div>
-      <button class="primary" id="aiBtn" style="width:100%">ให้ AI หาเทคซ้ำ</button>
+    <div class="sum">
+      <div><span class="big num" id="sumNew"></span><span class="from num" id="sumOld"></span></div>
+      <div class="line" id="sumLine"></div>
     </div>
 
-    <div class="tabs">
-      <button data-tab="ask" class="on">รอเลือก<span class="n" id="nAsk">0</span></button>
-      <button data-tab="cuts">ตัดแล้ว<span class="n" id="nCuts">0</span></button>
+    <nav class="tabs">
+      <button data-tab="ask" class="on">รอคุณเลือก<span class="n" id="nAsk">0</span></button>
+      <button data-tab="cuts">ที่ตัดออก<span class="n" id="nCuts">0</span></button>
       <button data-tab="subs">ซับ</button>
-    </div>
+    </nav>
     <section id="tab-ask"></section>
     <section id="tab-cuts" style="display:none"></section>
     <section id="tab-subs" style="display:none"></section>
-    <p class="hint" style="text-align:center;margin-top:24px"><a href="/?desktop">เปิดแบบคอม</a></p>
+    <p style="text-align:center;margin-top:32px"><a href="/?desktop" class="meta">เปิดแบบหน้าจอคอม</a></p>
   </div>
-  <footer><button class="primary" id="exportBtn">⬇ บันทึกคลิปที่ตัดแล้ว</button></footer>
+  <footer><div class="in">
+    <button class="primary" id="cta"></button>
+    <button class="quiet" id="ctaAlt" style="display:none"></button>
+  </div></footer>
+</div>
 </div>
 
 <div class="sheet" id="newSheet"><div class="in">
   <h2>คลิปใหม่</h2>
-  <label class="pick" id="pick">🎞 แตะเพื่อเลือกคลิปจากเครื่อง
+  <label class="pick" id="pick"><span id="pickTxt">🎞 แตะเพื่อเลือกคลิปจากเครื่อง</span>
     <input type="file" id="fileIn" accept="video/*,audio/*" style="display:none"></label>
   <div>
-    <div style="margin-bottom:6px">ชื่อร้าน / สินค้า / เมนู <span class="hint">(ช่วยให้ซับสะกดถูก)</span></div>
-    <textarea id="ctxNew" rows="2" placeholder="เช่น ร้านกะเพรานายหมู ถนนสุขสวัสดิ์ เมนูกะเพราหมูกรอบ"></textarea>
+    <label class="lbl" for="ctxNew">ชื่อร้าน สินค้า หรือเมนู</label>
+    <textarea id="ctxNew" rows="2" placeholder="เช่น ร้านกะเพรานายหมู ถนนสุขสวัสดิ์"></textarea>
+    <div class="meta" style="margin-top:6px">ช่วยให้ซับสะกดชื่อถูก (ไม่ใส่ก็ได้)</div>
   </div>
-  <details><summary class="hint" style="padding:6px 0">มีสคริปต์ที่พูดตาม? (ไม่บังคับ)</summary>
-    <textarea id="scriptNew" rows="5" placeholder="วางสคริปต์ที่นี่ (ถ้ามี)" style="margin-top:6px"></textarea></details>
-  <div id="upWrap" style="display:none"><div class="bar"><i id="upBar"></i></div><div class="hint" id="upNum" style="margin-top:6px"></div></div>
+  <details><summary class="note" style="padding:8px 0;min-height:44px">มีสคริปต์ที่พูดตามไหม (ไม่บังคับ)</summary>
+    <label class="lbl" for="scriptNew" style="margin-top:8px">สคริปต์</label>
+    <textarea id="scriptNew" rows="5" placeholder="วางข้อความที่พูดตาม"></textarea></details>
+  <div id="upWrap" style="display:none"><div class="bar"><i id="upBar"></i></div><div class="note num" id="upNum" style="margin-top:8px"></div></div>
   <button class="primary" id="createBtn" disabled>อัปโหลดแล้วเริ่มตัด</button>
-  <button class="ghost" onclick="closeNew()">ยกเลิก</button>
+  <button class="quiet" id="cancelNew">ยกเลิก</button>
 </div></div>
 
-<div id="toast"></div>
+<div id="toast" role="status"><span class="msg" id="toastMsg"></span><button id="toastAct" style="display:none"></button></div>
 
 <script>
 const $ = id => document.getElementById(id);
 const player = $("player");
 let pid = null, state = null, A = null, ov = {}, intervals = [], preview = true, tab = "ask";
-let askPos = 0, pollT = null, saveT = null, rangeEnd = null, editingIdx = -1;
+let askPos = 0, pollT = null, saveT = null, rangeEnd = null, editingIdx = -1, busy = false;
 
 const api = async (url, opt) => {
   const r = await fetch(url, opt);
@@ -191,16 +228,26 @@ const api = async (url, opt) => {
   return r.json();
 };
 const jpost = (url, body, method = "POST") => api(url, {method, headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
-let toastT; function toast(html, ms = 3500){ const t = $("toast"); t.innerHTML = html; t.style.display = "block"; clearTimeout(toastT); if (ms) toastT = setTimeout(() => t.style.display = "none", ms); }
+const sorry = e => `ระบบขัดข้องชั่วคราว ลองกดใหม่อีกครั้งนะครับ<div class="sub">${CZ.esc(e.message)}</div>`;
+
+// แจ้งเตือนสั้นๆ ด้านล่าง + ปุ่ม "เลิกทำ" (แทนการถามยืนยัน)
+let toastT;
+function toast(html, ms = 3500, act = null){
+  $("toastMsg").innerHTML = html; $("toast").style.display = "flex";
+  const b = $("toastAct"); b.style.display = act ? "" : "none";
+  if (act) { b.textContent = act.label; b.onclick = () => { $("toast").style.display = "none"; act.run(); }; }
+  clearTimeout(toastT); if (ms) toastT = setTimeout(() => $("toast").style.display = "none", ms);
+}
 const isKept = c => CZ.isKept(c, ov);
 const subText = c => c.sub_text ?? c.text_fixed ?? c.text;
 
-// ---------------- โปรเจกต์ ----------------
+// ---------------- คลิป ----------------
 async function loadProjects(selectId){
   const list = await api("/api/projects");
-  $("projSel").innerHTML = list.map(p => `<option value="${p.id}">${CZ.esc(p.name)}${{transcribing: " ⏳", error: " ⚠", new: " ⏳"}[p.status] || ""}</option>`).join("");
+  $("projSel").innerHTML = list.map(p => `<option value="${p.id}">${CZ.esc(p.name)}${{transcribing: " · กำลังเตรียม", error: " · มีปัญหา", new: " · กำลังเตรียม"}[p.status] || ""}</option>`).join("");
+  $("projSel").style.display = list.length ? "" : "none";
   $("empty").style.display = list.length ? "none" : "block";
-  if (!list.length) { $("ed").style.display = "none"; return; }
+  if (!list.length) { $("ed").style.display = "none"; openNew(); return; }
   let id = selectId; try { id = id || localStorage.getItem("cz_m_last") } catch {}
   if (!list.some(p => p.id === id)) id = list[0].id;
   $("projSel").value = id; openProject(id);
@@ -210,7 +257,7 @@ $("projSel").onchange = e => openProject(e.target.value);
 async function openProject(id){
   pid = id; try { localStorage.setItem("cz_m_last", id) } catch {}
   clearTimeout(pollT);
-  const res = await api(`/api/projects/${id}`);
+  let res; try { res = await api(`/api/projects/${id}`); } catch (e) { return toast(sorry(e), 0); }
   state = res.state;
   if (player.dataset.pid !== id){
     player.src = `/api/projects/${id}/media`; player.dataset.pid = id;
@@ -219,7 +266,7 @@ async function openProject(id){
   }
   if (res.job) return showProgress(res.job);
   $("prog").style.display = "none";
-  if (state.status === "error") { $("ed").style.display = "none"; toast("ผิดพลาด: " + CZ.esc(state.error || ""), 0); return; }
+  if (state.status === "error") { $("ed").style.display = "none"; toast("เตรียมคลิปนี้ไม่สำเร็จ ลองส่งคลิปใหม่อีกครั้งนะครับ", 0); return; }
   if (!res.analysis) return;
   $("ed").style.display = "";
   setAnalysis(res.analysis, state.overrides);
@@ -229,22 +276,22 @@ function showProgress(job){
   $("ed").style.display = "none"; $("prog").style.display = "block";
   const order = ["waveform", "audio", "model", "asr"], cur = job.phase === "waiting" ? "queue" : job.step, ci = order.indexOf(cur);
   const steps = [
-    ["queue", "รอคิว", "มีคลิปอื่นกำลังถอดเสียงอยู่"],
-    ["waveform", "เตรียมไฟล์", ""],
-    ["audio", "หาช่วงเงียบ", job.total ? `เจอ ${job.total} ท่อน · เสียงพูดรวม ${CZ.dur(job.sec_total)}` : ""],
-    ["model", "โหลดตัวถอดเสียง", job.model_loaded ? "พร้อมแล้ว" : "ครั้งแรกต้องดาวน์โหลด อาจใช้หลายนาที"],
-    ["asr", "ถอดเสียงทีละท่อน", job.total ? `ท่อน ${job.done} / ${job.total}` : ""],
+    ["queue", "รอคิว", "มีคลิปอื่นกำลังเตรียมอยู่ อีกสักครู่จะถึงคิว"],
+    ["waveform", "เปิดไฟล์", ""],
+    ["audio", "หาช่วงที่เงียบ", job.total ? `เจอ ${job.total} ช่วงที่พูด รวม ${CZ.dur(job.sec_total)}` : ""],
+    ["model", "เตรียมตัวฟังเสียง", job.model_loaded ? "พร้อมแล้ว" : "ครั้งแรกจะช้าหน่อย (ดาวน์โหลดครั้งเดียว)"],
+    ["asr", "ฟังทีละช่วง", job.total ? `ช่วงที่ ${job.done} จาก ${job.total}` : ""],
   ].filter(([k]) => k !== "queue" || cur === "queue");
   $("progSteps").innerHTML = steps.map(([k, label, sub]) => {
     const i = order.indexOf(k), st = k === cur ? "now" : (ci > i && i >= 0) ? "ok" : "";
-    return `<div class="pstep ${st}"><span>${st === "now" ? "⏳" : st === "ok" ? "✓" : "○"}</span><span>${label}</span>
-      <span class="hint mono">${st === "now" ? CZ.dur(job.step_elapsed) : ""}</span>${sub && st ? `<span class="sub2">${CZ.esc(sub)}</span>` : ""}</div>`;
+    return `<div class="pstep ${st}"><span>${st === "now" ? "•" : st === "ok" ? "✓" : "○"}</span><span>${label}</span>
+      <span class="meta num">${st === "now" ? CZ.dur(job.step_elapsed) : ""}</span>${sub && st ? `<span class="sub2">${CZ.esc(sub)}</span>` : ""}</div>`;
   }).join("");
   const pct = cur === "asr" && job.sec_total ? job.sec_done / job.sec_total * 100 : 0;
-  $("progTitle").textContent = `กำลังเตรียมคลิป… (${CZ.dur(job.elapsed)})`;
+  $("progTitle").textContent = "กำลังเตรียมคลิป…";
   $("progBar").style.width = pct + "%";
-  $("progNum").textContent = cur === "asr" ? `${pct.toFixed(0)}%` + (job.eta != null ? ` · เหลือประมาณ ${CZ.dur(job.eta)}` : "") : "";
-  $("progLast").textContent = job.last ? `ล่าสุด: “${job.last}”` : "";
+  $("progNum").textContent = cur === "asr" ? `${pct.toFixed(0)}%` + (job.eta != null ? ` · อีกประมาณ ${CZ.dur(job.eta)}` : "") : `ผ่านไป ${CZ.dur(job.elapsed)}`;
+  $("progLast").textContent = job.last ? `ได้ยินล่าสุด: “${job.last}”` : "";
   pollT = setTimeout(() => openProject(pid), 1500);
 }
 
@@ -252,20 +299,39 @@ function showProgress(job){
 function setAnalysis(a, overrides){
   A = a; ov = {...(overrides || {})};
   intervals = CZ.intervals(A.chunks, ov, state.params.max_pause);
-  const llm = A.llm || {};
-  $("aiBox").style.display = !A.has_script && !llm.used ? "" : "none";
   render();
 }
+const needAi = () => !A.has_script && !(A.llm || {}).used;
 function render(){
   const len = CZ.editedLen(intervals);
   $("sumNew").textContent = CZ.fmt(len);
   $("sumOld").textContent = CZ.fmt(A.duration);
-  $("sumSub").textContent = `ตัดออก ${(A.duration - len).toFixed(0)} วิ`;
-  const asks = askItems(), left = asks.filter(x => !x.decided).length;
+  $("sumLine").textContent = needAi()
+    ? "ตอนนี้ตัดแค่ช่วงเงียบและ เอ่อ/อ่า"
+    : `ตัดส่วนที่พูดผิด/พูดซ้ำออก ${(A.duration - len).toFixed(0)} วินาที`;
+  const left = askItems().filter(x => !x.decided).length;
   $("nAsk").textContent = left; $("nAsk").classList.toggle("hot", left > 0);
   $("nCuts").textContent = cutItems().filter(x => !x.restored).length;
+  renderCta(left);
   renderTab();
 }
+
+// ปุ่มหลักปุ่มเดียว เปลี่ยนตามขั้นตอน: ให้ AI ช่วย → เลือกจุดที่เหลือ → บันทึกคลิป
+function renderCta(left){
+  const cta = $("cta"), alt = $("ctaAlt");
+  cta.disabled = busy; alt.style.display = "none";
+  if (needAi()){
+    cta.textContent = "✨ ให้ AI ช่วยหาช่วงที่พูดซ้ำ"; cta.onclick = runAi;
+    alt.textContent = "ข้าม บันทึกคลิปเลย"; alt.style.display = ""; alt.onclick = doExport;
+  } else if (left){
+    cta.textContent = `เลือกอีก ${left} จุด`; cta.onclick = () => { tab = "ask"; askPos = firstUndecided(); renderTab(); scrollToTabs(); };
+    alt.textContent = "บันทึกคลิปเลย (จุดที่ยังไม่เลือก ระบบเก็บไว้ให้)"; alt.style.display = ""; alt.onclick = doExport;
+  } else {
+    cta.textContent = "⬇ บันทึกคลิปที่ตัดแล้ว"; cta.onclick = doExport;
+  }
+}
+const scrollToTabs = () => document.querySelector(".tabs").scrollIntoView({behavior: "smooth", block: "start"});
+
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { tab = b.dataset.tab; renderTab(); });
 function renderTab(){
   document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
@@ -280,10 +346,10 @@ function setOverride(idx, val){
 }
 async function saveOverrides(){
   try { const r = await jpost(`/api/projects/${pid}/overrides`, {overrides: ov}, "PUT"); if (r.timing) A.timing = r.timing; }
-  catch (e) { toast(CZ.esc(e.message)); }
+  catch (e) { toast(sorry(e), 0); }
 }
 
-// ---------------- รอเลือก: การ์ดทีละจุด ----------------
+// ---------------- รอคุณเลือก: การ์ดทีละจุด ----------------
 function askItems(){
   const out = [];
   for (const c of A.chunks){
@@ -292,55 +358,69 @@ function askItems(){
   }
   return out;
 }
+const firstUndecided = () => Math.max(0, askItems().findIndex(x => !x.decided));
 function renderAsk(){
   const items = askItems(), box = $("tab-ask");
-  if (!items.length){ box.innerHTML = `<div class="done-all">✓ ไม่มีจุดที่ต้องเลือก<br><span class="hint">ระบบมั่นใจทุกจุด ดูสิ่งที่ตัดไปได้ที่แท็บ "ตัดแล้ว"</span></div>`; return; }
-  const left = items.filter(x => !x.decided);
-  if (!left.length && askPos >= items.length){
-    box.innerHTML = `<div class="done-all">✓ เลือกครบแล้ว ${items.length} จุด<br><button class="ghost" id="reAsk">ดูที่เลือกไว้อีกครั้ง</button></div>`;
+  if (!items.length){
+    box.innerHTML = needAi()
+      ? `<div class="calm"><div class="big">ยังไม่ได้ให้ AI ช่วย</div>กดปุ่มด้านล่าง แล้วจุดที่ไม่แน่ใจจะมาให้คุณเลือกตรงนี้</div>`
+      : `<div class="calm"><div class="big">✓ ไม่มีอะไรต้องเลือก</div>ระบบมั่นใจทุกจุด ดูสิ่งที่ตัดออกได้ที่แท็บ "ที่ตัดออก"</div>`;
+    return;
+  }
+  if (!items.some(x => !x.decided) && askPos >= items.length){
+    box.innerHTML = `<div class="calm"><div class="big">✓ เลือกครบแล้ว</div>พร้อมบันทึกคลิป<br><button class="quiet" id="reAsk">ดูที่เลือกไว้อีกครั้ง</button></div>`;
     $("reAsk").onclick = () => { askPos = 0; renderAsk(); }; return;
   }
   askPos = Math.min(Math.max(0, askPos), items.length - 1);
   const x = items[askPos], c = x.c;
   const picked = x.kind === "take"
-    ? (ov[c.idx] === "drop" ? "เลือกแล้ว: ตัด" : ov[c.idx] ? "เลือกแล้ว: เก็บ" : "")
-    : (x.decided ? (subText(c) === c.sub_suggest ? "เลือกแล้ว: ใช้คำแก้" : "เลือกแล้ว: ใช้คำเดิม") : "");
-  box.innerHTML = `<div class="card">
-    <div class="k"><span>จุดที่ ${askPos + 1} / ${items.length}</span><span>${picked || (x.kind === "take" ? "ควรตัดไหม?" : "ซับควรแก้ไหม?")}</span></div>
+    ? (ov[c.idx] === "drop" ? "คุณเลือก: ตัดออก" : ov[c.idx] ? "คุณเลือก: เก็บไว้" : "")
+    : (x.decided ? (subText(c) === c.sub_suggest ? "คุณเลือก: ใช้คำที่แก้" : "คุณเลือก: ใช้คำเดิม") : "");
+  box.innerHTML = `<div class="surface card">
+    <div class="k"><span>จุดที่ ${askPos + 1} จาก ${items.length}</span><span>${picked}</span></div>
     ${x.kind === "take"
-      ? `<div class="q">“${CZ.esc(subText(c) || c.text || "…")}”</div><div class="why">${CZ.esc(c.reason || "AI ไม่แน่ใจว่าควรตัดไหม")}</div>`
-      : `<div class="q">“${CZ.esc(c.text)}”</div><div class="why">AI เสนอให้แก้เป็น (ไม่แน่ใจ):</div><div class="sugg">“${CZ.esc(c.sub_suggest)}”</div>`}
-    <button class="listen" id="aListen">▶ ฟังจุดนี้</button>
+      ? `<div class="q">“${CZ.esc(subText(c) || c.text || "…")}”</div><div class="why">${CZ.esc(c.reason || "ระบบไม่แน่ใจว่าควรตัดช่วงนี้ไหม")}</div>`
+      : `<div class="q">“${CZ.esc(c.text)}”</div><div class="why">ซับช่วงนี้อาจสะกดผิด AI เสนอให้แก้เป็น</div><div class="sugg">“${CZ.esc(c.sub_suggest)}”</div>`}
+    <button class="listen" id="aListen">▶ ฟังช่วงนี้</button>
     <div class="acts">${x.kind === "take"
-      ? `<button class="danger" data-a="drop">✂ ตัดออก</button><button data-a="keep">เก็บไว้</button>`
-      : `<button class="primary" data-a="ai">ใช้คำแก้</button><button data-a="orig">ใช้คำเดิม</button>`}</div>
-    <div class="pager"><button class="ghost" id="aPrev" ${askPos ? "" : "disabled"}>‹ ก่อนหน้า</button>
-      <button class="ghost" id="aNext">${askPos < items.length - 1 ? "ข้าม ›" : "จบ ›"}</button></div>
+      ? `<button class="cut" data-a="drop">✂ ตัดออก</button><button data-a="keep">เก็บไว้</button>`
+      : `<button data-a="ai">ใช้คำที่แก้</button><button data-a="orig">ใช้คำเดิม</button>`}</div>
+    <div class="pager"><button class="quiet" id="aPrev" ${askPos ? "" : "disabled"}>‹ ก่อนหน้า</button>
+      <button class="quiet" id="aNext">${askPos < items.length - 1 ? "ข้ามไปก่อน ›" : "จบ ›"}</button></div>
   </div>`;
   $("aListen").onclick = () => playRange(c.start, c.end);
   $("aPrev").onclick = () => { askPos--; renderAsk(); };
   $("aNext").onclick = () => { askPos++; renderAsk(); };
   box.querySelectorAll("[data-a]").forEach(b => b.onclick = async () => {
-    const a = b.dataset.a;
-    if (x.kind === "take") setOverride(c.idx, a);
-    else await saveSub(c.idx, a === "ai" ? c.sub_suggest : c.text);
+    const a = b.dataset.a, back = askPos;
+    if (x.kind === "take"){
+      const before = ov[c.idx];
+      setOverride(c.idx, a);
+      toast(a === "drop" ? "ตัดช่วงนี้ออกแล้ว" : "เก็บช่วงนี้ไว้แล้ว", 4000,
+            {label: "เลิกทำ", run: () => { setOverride(c.idx, before); askPos = back; renderAsk(); }});
+    } else {
+      const before = c.sub_src === "user" ? subText(c) : null;
+      await saveSub(c.idx, a === "ai" ? c.sub_suggest : c.text);
+      toast(a === "ai" ? "ใช้คำที่แก้แล้ว" : "ใช้คำเดิมแล้ว", 4000,
+            {label: "เลิกทำ", run: async () => { await saveSub(c.idx, before); askPos = back; renderAsk(); }});
+    }
     askPos++; renderAsk();                                  // เลือกแล้วไปจุดถัดไปเลย
   });
 }
 
-// ---------------- ตัดแล้ว: ทุกจุดที่ระบบตัด + ฟัง + ดึงกลับ ----------------
+// ---------------- ที่ตัดออก: ทุกจุดที่ระบบตัด + ฟัง + ดึงกลับ ----------------
 function cutItems(){
   const out = [];
   for (const c of A.chunks){
     const o = ov[c.idx];
     if (c.action === "drop" && (o === undefined || o === "keep")){
-      const what = c.category === "filler" ? "เอ่อ/อ่า/เงียบ" : c.category === "retake" ? "เทคซ้ำ"
-        : c.category === "off_script" ? (A.has_script ? "ไม่อยู่ในสคริปต์" : "นอกเรื่อง/พูดกับตัวเอง") : c.category;
+      const what = c.category === "filler" ? "เอ่อ/อ่า หรือช่วงเงียบ" : c.category === "retake" ? "พูดซ้ำ (ใช้รอบที่พูดใหม่แทน)"
+        : c.category === "off_script" ? (A.has_script ? "ไม่อยู่ในสคริปต์" : "พูดกับตัวเอง / นอกเรื่อง") : c.category;
       out.push({c, restored: o === "keep", what, text: c.text || "(ไม่มีเสียงพูด)", sec: c.end - c.start, s: c.start, e: c.end, back: "keep"});
     } else if (c.removed && isKept(c)){
       const r = c.removed, parts = [];
-      if (r.tail_sec) parts.push(`ตัดท้าย ${r.tail_sec.toFixed(1)} วิ`);
-      if (r.inner) parts.push(`ตัดกลางท่อน ${r.inner} จุด`);
+      if (r.tail_sec) parts.push(`ตัดท้ายประโยค ${r.tail_sec.toFixed(1)} วินาที`);
+      if (r.inner) parts.push(`ตัด เอ่อ/คำซ้ำ กลางประโยค ${r.inner} จุด`);
       out.push({c, restored: o === "full", what: parts.join(" · "), text: r.tail_text || c.text, sec: r.tail_sec + r.inner_sec,
                 s: c.cut_end != null ? Math.max(c.start, c.cut_end - 1.5) : c.start, e: c.end, back: "full"});
     }
@@ -349,89 +429,93 @@ function cutItems(){
 }
 function renderCuts(){
   const items = cutItems(), live = items.filter(x => !x.restored);
-  $("tab-cuts").innerHTML = `<div class="hint" style="margin-bottom:6px">ระบบตัดออก ${live.length} จุด รวม ${live.reduce((a, x) => a + x.sec, 0).toFixed(1)} วิ · ตัดผิด แตะ "ดึงกลับ"</div>` +
+  $("tab-cuts").innerHTML = `<p class="note" style="margin-top:0">ระบบตัดออก ${live.length} จุด รวม ${live.reduce((a, x) => a + x.sec, 0).toFixed(0)} วินาที ถ้าตัดผิด แตะ "ดึงกลับ" ได้เลย</p>` +
     (items.map((x, i) => `<div class="item ${x.restored ? "restored" : ""}">
-      <button class="play" data-p="${i}" aria-label="ฟัง">▶</button>
-      <span class="what">${CZ.esc(x.what)}${x.restored ? " · ดึงกลับแล้ว" : ""}</span>
-      <button class="act" data-b="${i}">${x.restored ? "ตัดเหมือนเดิม" : "ดึงกลับ"}</button>
-      <span class="txt">${CZ.esc(x.text)}</span></div>`).join("") || `<div class="done-all">ยังไม่มีส่วนที่ถูกตัด</div>`);
+      <div class="what">${CZ.esc(x.what)}${x.restored ? " · ดึงกลับแล้ว" : ""}</div>
+      <div class="txt">“${CZ.esc(x.text)}”</div>
+      <div class="row"><button data-p="${i}">▶ ฟัง</button><button data-b="${i}">${x.restored ? "✂ ตัดเหมือนเดิม" : "↩ ดึงกลับ"}</button></div>
+    </div>`).join("") || `<div class="calm">ยังไม่มีส่วนที่ถูกตัด</div>`);
   $("tab-cuts").onclick = e => {
     const p = e.target.closest("[data-p]"), b = e.target.closest("[data-b]");
     if (p) { const x = items[+p.dataset.p]; playRange(x.s, x.e); }
-    if (b) { const x = items[+b.dataset.b]; setOverride(x.c.idx, x.restored ? undefined : x.back); }
+    if (b) {
+      const x = items[+b.dataset.b], before = ov[x.c.idx];
+      setOverride(x.c.idx, x.restored ? undefined : x.back);
+      toast(x.restored ? "ตัดออกเหมือนเดิมแล้ว" : "ดึงกลับมาแล้ว", 4000, {label: "เลิกทำ", run: () => setOverride(x.c.idx, before)});
+    }
   };
 }
 
-// ---------------- ซับ: บริบท + AI แก้ + แก้เองทีละบรรทัด ----------------
+// ---------------- ซับ: ชื่อร้าน + AI แก้ + แตะแก้เอง ----------------
 function renderSubs(){
   const box = $("tab-subs");
-  if (A.has_script){ box.innerHTML = `<div class="done-all">ซับใช้ข้อความจากสคริปต์ (สะกดถูกอยู่แล้ว)</div>`; return; }
+  if (A.has_script){ box.innerHTML = `<div class="calm">ซับใช้ข้อความจากสคริปต์ สะกดถูกอยู่แล้ว</div>`; return; }
   const llm = A.llm || {};
   const rows = A.chunks.filter(isKept).map(c => {
-    const st = subText(c), src = {user: "แก้เอง", ai: "AI แก้"}[c.sub_src] || "";
-    if (c.idx === editingIdx) return `<div class="sline"><div class="t mono">${CZ.fmt(c.start)}</div>
-      <div class="edit"><input id="subIn" value="${CZ.esc(st)}"><button class="primary" data-save>บันทึก</button></div>
-      <div class="edit"><button class="ghost" data-cancel>ยกเลิก</button>${c.sub_src === "user" ? `<button class="ghost" data-reset>กลับเป็นแบบเดิม</button>` : ""}</div></div>`;
-    return `<div class="sline" data-ed="${c.idx}"><div class="t mono">${CZ.fmt(c.start)}${src ? `<span class="src">${src}</span>` : ""}</div>
-      <div class="s">${st ? CZ.esc(st) : `<span class="hint">(ไม่แสดงซับ)</span>`} <span class="hint">✎</span></div></div>`;
+    const st = subText(c), src = {user: "· แก้เอง", ai: "· AI แก้"}[c.sub_src] || "";
+    if (c.idx === editingIdx) return `<div class="sline"><div class="t num">${CZ.fmt(c.start)}</div>
+      <label class="lbl" for="subIn" style="margin:6px 0">แก้ข้อความซับ</label>
+      <input id="subIn" value="${CZ.esc(st)}">
+      <div class="edit"><button class="primary" data-save style="flex:1">บันทึก</button><button data-cancel>ยกเลิก</button></div>
+      ${c.sub_src === "user" ? `<button class="quiet" data-reset>กลับไปใช้แบบเดิม</button>` : ""}</div>`;
+    return `<div class="sline" data-ed="${c.idx}" role="button"><div class="t num">${CZ.fmt(c.start)}<span class="src">${src}</span></div>
+      <div class="s">${st ? CZ.esc(st) : `<span class="meta">(ไม่แสดงซับ)</span>`} <span class="meta">✎ แก้</span></div></div>`;
   }).join("");
-  box.innerHTML = `<div class="box">
-      <div style="margin-bottom:6px">ชื่อร้าน / สินค้า / เมนู</div>
+  box.innerHTML = `<div class="surface" style="margin-bottom:12px">
+      <label class="lbl" for="ctxIn">ชื่อร้าน สินค้า หรือเมนู</label>
       <textarea id="ctxIn" rows="2" placeholder="เช่น ร้านกะเพรานายหมู ถนนสุขสวัสดิ์">${CZ.esc(llm.context || "")}</textarea>
-      <button class="primary" id="fixBtn" style="width:100%;margin-top:10px">✎ ให้ AI แก้คำผิดในซับ</button>
-      <div class="hint" style="margin-top:6px">${llm.fixed ? `AI แก้ไป ${llm.n_fixed} ท่อน${llm.n_suggest ? ` · ไม่แน่ใจ ${llm.n_suggest} ท่อน (อยู่ในแท็บ "รอเลือก")` : ""}` : "AI จะแก้คำที่ถอดเสียงผิด ตามชื่อที่ใส่ไว้"}</div>
-    </div><div class="hint" style="margin:4px 0">แตะบรรทัดเพื่อแก้ซับเอง</div>${rows}`;
+      <button id="fixBtn" style="width:100%;margin-top:12px">✨ ให้ AI แก้คำที่สะกดผิด</button>
+      <div class="note" style="margin-top:10px">${llm.fixed ? `AI แก้ไปแล้ว ${llm.n_fixed} จุด${llm.n_suggest ? ` · มี ${llm.n_suggest} จุดที่ไม่แน่ใจ อยู่ในแท็บ "รอคุณเลือก"` : ""}` : "AI จะแก้ชื่อร้าน/เมนูที่ระบบฟังผิด ตามที่คุณพิมพ์ไว้"}</div>
+    </div><p class="note">แตะบรรทัดไหนก็แก้ซับเองได้</p>${rows}`;
   $("fixBtn").onclick = fixSubs;
   box.onclick = async e => {
     if (e.target.closest("[data-save]")) return saveSub(editingIdx, $("subIn").value, true);
     if (e.target.closest("[data-cancel]")) { editingIdx = -1; return renderSubs(); }
     if (e.target.closest("[data-reset]")) return saveSub(editingIdx, null, true);
     const row = e.target.closest("[data-ed]");
-    if (row && editingIdx === -1) { editingIdx = +row.dataset.ed; renderSubs(); const i = $("subIn"); i.focus(); }
+    if (row && editingIdx === -1) { editingIdx = +row.dataset.ed; renderSubs(); $("subIn").focus(); }
   };
 }
 async function saveSub(idx, text, fromEditor){
   try {
     const r = await jpost(`/api/projects/${pid}/subtitle`, {idx, text}, "PUT");
     A.chunks[A.chunks.findIndex(c => c.idx === idx)] = r.chunk; A.timing = r.timing;
-    if (fromEditor) { editingIdx = -1; }
+    if (fromEditor) { editingIdx = -1; toast("บันทึกซับแล้ว"); }
     render();
-  } catch (e) { toast(CZ.esc(e.message)); }
+  } catch (e) { toast(sorry(e), 0); }
 }
 
-// ---------------- AI (แสดง progress ระหว่างรอ) ----------------
+// ---------------- AI (บอกความคืบหน้าระหว่างรอ) ----------------
 async function withAi(title, run){
   let alive = true;
   const show = p => {
-    let line = "กำลังส่งข้อมูลให้ AI…";
-    if (p && p.running) line = p.stage === "thinking" ? "AI กำลังอ่านและคิด…" : p.stage === "writing"
-      ? (p.total ? `AI ตอบแล้ว ${p.done} / ${p.total} ท่อน` : `AI แก้ไปแล้ว ${p.done} ท่อน`) : line;
+    let line = "กำลังส่งให้ AI…";
+    if (p && p.running) line = p.stage === "thinking" ? "AI กำลังอ่านทั้งคลิป…" : p.stage === "writing"
+      ? (p.total ? `ตรวจแล้ว ${p.done} จาก ${p.total} ช่วง` : `แก้ไปแล้ว ${p.done} จุด`) : line;
     const pct = p && p.total ? Math.min(100, p.done / p.total * 100) : 0;
-    toast(`${title}<br><span class="hint">${line} · ${CZ.dur(p && p.running ? p.elapsed : 0)}</span>` +
-      (pct ? `<div class="bar" style="margin-top:8px"><i style="width:${pct}%"></i></div>` : ""), 0);
+    toast(`${title}<div class="sub">${line} · ${CZ.dur(p && p.running ? p.elapsed : 0)}</div>` +
+      (pct ? `<div class="bar" style="margin-top:8px;background:rgba(255,255,255,.2)"><i style="width:${pct}%"></i></div>` : ""), 0);
   };
-  show(null);
+  busy = true; render(); show(null);
   (async () => { while (alive){ try { const p = await api(`/api/projects/${pid}/ai`); if (alive) show(p); } catch {} await new Promise(r => setTimeout(r, 600)); } })();
-  try { return await run(); } finally { alive = false; }
+  try { return await run(); } finally { alive = false; busy = false; }
 }
-$("aiBtn").onclick = async () => {
-  $("aiBtn").disabled = true;
+async function runAi(){
   try {
-    const r = await withAi("🤖 AI กำลังหาเทคซ้ำ", () => jpost(`/api/projects/${pid}/llm`, {}));
+    const r = await withAi("AI กำลังฟังหาช่วงที่พูดซ้ำ", () => jpost(`/api/projects/${pid}/llm`, {}));
     state = r.state; setAnalysis(r.analysis, state.overrides);
     const n = askItems().filter(x => !x.decided).length;
-    toast(`เสร็จแล้ว ✓${n ? ` มี ${n} จุดที่รอคุณเลือก` : ""}`);
+    toast(n ? `เสร็จแล้ว ✓ มี ${n} จุดที่อยากให้คุณช่วยเลือก` : "เสร็จแล้ว ✓ พร้อมบันทึกคลิป");
     tab = n ? "ask" : "cuts"; askPos = 0; renderTab();
-  } catch (e) { toast("AI ทำไม่สำเร็จ: " + CZ.esc(e.message), 0); }
-  finally { $("aiBtn").disabled = false; }
-};
+  } catch (e) { render(); toast(sorry(e), 0); }
+}
 async function fixSubs(){
-  $("fixBtn").disabled = true;
   try {
-    const r = await withAi("✎ AI กำลังแก้คำผิดในซับ", () => jpost(`/api/projects/${pid}/llm_fix`, {context: $("ctxIn").value}));
+    const r = await withAi("AI กำลังตรวจคำที่สะกดผิด", () => jpost(`/api/projects/${pid}/llm_fix`, {context: $("ctxIn").value}));
     state = r.state; setAnalysis(r.analysis, ov);
-    toast(`แก้ซับแล้ว ✓ ${r.analysis.llm.n_fixed} ท่อน${r.analysis.llm.n_suggest ? ` · รอคุณเลือก ${r.analysis.llm.n_suggest}` : ""}`);
-  } catch (e) { toast("AI แก้ซับไม่สำเร็จ: " + CZ.esc(e.message), 0); }
+    const l = r.analysis.llm;
+    toast(`แก้ซับแล้ว ✓ ${l.n_fixed} จุด${l.n_suggest ? ` · รอคุณเลือก ${l.n_suggest} จุด` : ""}`);
+  } catch (e) { render(); toast(sorry(e), 0); }
 }
 
 // ---------------- ตัวเล่น ----------------
@@ -439,8 +523,8 @@ function setPreview(on){ preview = on; rangeEnd = null; $("modeCut").classList.t
 $("modeCut").onclick = () => setPreview(true);
 $("modeOrig").onclick = () => setPreview(false);
 $("playBtn").onclick = () => player.paused ? player.play() : player.pause();
-player.onplay = () => $("playBtn").textContent = "❚❚";
-player.onpause = () => $("playBtn").textContent = "▶";
+player.onplay = () => $("playBtn").textContent = "❚❚ หยุด";
+player.onpause = () => $("playBtn").textContent = "▶ เล่น";
 // ฟังเฉพาะช่วง (จากต้นฉบับ) แล้วหยุดเอง
 function playRange(s, e){
   setPreview(false); rangeEnd = e + 0.1;
@@ -465,39 +549,38 @@ function tick(){
 }
 requestAnimationFrame(tick);
 
-// ---------------- บันทึกคลิป ----------------
-$("exportBtn").onclick = async () => {
-  const n = askItems().filter(x => !x.decided).length;
-  if (n && !confirm(`ยังมี ${n} จุดที่รอคุณเลือก (ตอนนี้เก็บไว้ก่อน) — บันทึกเลยไหม?`)) return;
-  $("exportBtn").disabled = true;
-  toast("กำลังสร้างคลิปที่ตัดแล้ว… (ใช้เวลาประมาณครึ่งหนึ่งของความยาวคลิป)", 0);
+// ---------------- บันทึกคลิป (ไม่ถามยืนยัน — ทำซ้ำได้เสมอ) ----------------
+async function doExport(){
+  busy = true; render();
+  toast("กำลังสร้างคลิปที่ตัดแล้ว…<div class=\"sub\">ใช้เวลาประมาณครึ่งหนึ่งของความยาวคลิป</div>", 0);
   try {
     clearTimeout(saveT);
     const r = await jpost(`/api/projects/${pid}/export`, {overrides: ov});
     const vid = r.files.find(f => /\.(mp4|wav)$/.test(f.name)), srt = r.files.find(f => /\.srt$/.test(f.name));
-    toast(`เสร็จแล้ว ✓<br><a href="${vid.url}" download>⬇ ดาวน์โหลดคลิป</a>${srt ? ` · <a href="${srt.url}" download>ซับ .srt</a>` : ""}`, 0);
-  } catch (e) { toast("บันทึกไม่สำเร็จ: " + CZ.esc(e.message), 0); }
-  finally { $("exportBtn").disabled = false; }
-};
+    toast(`เสร็จแล้ว ✓ <a href="${vid.url}" download>ดาวน์โหลดคลิป</a>${srt ? `<div class="sub"><a href="${srt.url}" download>ไฟล์ซับแยก</a> (สำหรับแอปตัดต่อ)</div>` : ""}`, 0);
+  } catch (e) { toast(sorry(e), 0); }
+  finally { busy = false; render(); }
+}
 
 // ---------------- คลิปใหม่ (อัปโหลดพร้อมแถบ %) ----------------
 let newFile = null;
-function openNew(){ newFile = null; $("pick").classList.remove("has"); $("pick").firstChild.textContent = "🎞 แตะเพื่อเลือกคลิปจากเครื่อง";
+function openNew(){ newFile = null; $("pick").classList.remove("has"); $("pickTxt").textContent = "🎞 แตะเพื่อเลือกคลิปจากเครื่อง";
   $("createBtn").disabled = true; $("upWrap").style.display = "none"; $("newSheet").classList.add("show"); }
 function closeNew(){ $("newSheet").classList.remove("show"); }
 $("newBtn").onclick = openNew;
+$("cancelNew").onclick = closeNew;
 $("fileIn").onchange = e => { const f = e.target.files[0]; if (!f) return; newFile = f; $("pick").classList.add("has");
-  $("pick").firstChild.textContent = `🎞 ${f.name} (${(f.size / 1e6).toFixed(0)} MB)`; $("createBtn").disabled = false; };
+  $("pickTxt").textContent = `🎞 ${f.name} · ${(f.size / 1e6).toFixed(0)} MB`; $("createBtn").disabled = false; };
 $("createBtn").onclick = () => {
   if (!newFile) return;
   const fd = new FormData(); fd.append("media", newFile); fd.append("script", $("scriptNew").value); fd.append("context", $("ctxNew").value);
   const xhr = new XMLHttpRequest(); xhr.open("POST", "/api/projects");
   $("createBtn").disabled = true; $("upWrap").style.display = "";
   xhr.upload.onprogress = e => { if (e.lengthComputable){ const p = e.loaded / e.total * 100; $("upBar").style.width = p + "%";
-    $("upNum").textContent = `กำลังอัปโหลด ${p.toFixed(0)}% (${(e.loaded / 1e6).toFixed(0)} / ${(e.total / 1e6).toFixed(0)} MB)`; } };
-  xhr.onload = () => { if (xhr.status >= 300) { toast("อัปโหลดไม่สำเร็จ", 0); $("createBtn").disabled = false; return; }
+    $("upNum").textContent = `กำลังส่งคลิป ${p.toFixed(0)}% (${(e.loaded / 1e6).toFixed(0)} จาก ${(e.total / 1e6).toFixed(0)} MB)`; } };
+  xhr.onload = () => { if (xhr.status >= 300) { toast("ส่งคลิปไม่สำเร็จ ลองใหม่อีกครั้งนะครับ", 0); $("createBtn").disabled = false; return; }
     closeNew(); loadProjects(JSON.parse(xhr.responseText).id); };
-  xhr.onerror = () => { toast("อัปโหลดไม่สำเร็จ — เช็ก Wi-Fi แล้วลองใหม่", 0); $("createBtn").disabled = false; };
+  xhr.onerror = () => { toast("ส่งคลิปไม่สำเร็จ ลองเช็ก Wi-Fi แล้วกดใหม่อีกครั้งนะครับ", 0); $("createBtn").disabled = false; };
   xhr.send(fd);
 };
 

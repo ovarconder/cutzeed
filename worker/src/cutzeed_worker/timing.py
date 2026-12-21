@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from difflib import SequenceMatcher
 
 from .chunk import Chunk
 from .script import Script, norm
@@ -71,20 +72,55 @@ def script_pos_time(pos: int, kept: list[Chunk], script_norm: str, pad: float,
     return None
 
 
+def kept_words(c: Chunk) -> list[bool]:
+    """คำไหนของท่อน (norm_words) อยู่ในส่วนที่เก็บ — ไม่โดนตัดหัว/ท้าย/ตัดกลางท่อน"""
+    # ขอบท่อนจาก silencedetect อาจตัดหางคำแรก/คำสุดท้ายนิดหน่อย → นับเฉพาะที่ถูกตัดจริง
+    lo = c.speech_start if c.norm_words and c.speech_start > c.norm_words[0][1] else float("-inf")
+    hi = c.cut_end if c.cut_end is not None else float("inf")
+    out = []
+    for ws, we, _ in c.norm_words:
+        mid = (ws + we) / 2
+        out.append(lo - 1e-3 <= mid < hi and not any(s <= mid < e for s, e in c.inner_cuts))
+    return out
+
+
 def kept_text(c: Chunk, text: str) -> str:
-    """ข้อความซับของท่อนที่ถูกตัดท้าย (cut_end) → เฉพาะส่วนที่เก็บ
-    นับความยาว (normalize) ของคำที่พูดก่อนจุดตัด แล้วตัดข้อความ (ASR หรือที่แก้แล้ว) ที่รอยต่อคำใกล้ที่สุด"""
-    if c.cut_end is None or not c.norm_words:
+    """ข้อความซับของท่อนที่ถูกตัดบางส่วน (ตัดท้าย / ตัดช่วงย่อย / ตัดกลางท่อน) → เฉพาะส่วนที่เก็บ
+    จับคู่ตัวอักษรของข้อความ (ASR หรือที่แก้แล้ว) กับคำที่พูด แล้วเก็บคำของข้อความที่ตรงกับส่วนที่เก็บ
+    (ตัวอักษรที่จับคู่ไม่ได้ เช่น คำที่ AI แก้ หรือ เอ่อ ท้ายท่อน → ตามตัวก่อนหน้า)"""
+    if not c.norm_words:
         return text
-    keep = sum(len(w[2]) for w in c.norm_words if w[0] < c.cut_end)
-    total = sum(len(w[2]) for w in c.norm_words)
-    if keep >= total:
+    mask = kept_words(c)
+    if all(mask):
         return text
-    toks, acc, best = _tokens(text), 0, (abs(keep), 0)
-    for i, t in enumerate(toks, 1):
-        acc += len(norm(t))
-        best = min(best, (abs(acc - keep), i))
-    return "".join(toks[:best[1]]).strip()
+    spoken = "".join(w for _, _, w in c.norm_words)
+    flags = [m for (_, _, w), m in zip(c.norm_words, mask) for _ in w]
+    toks = _tokens(text)
+    owner, written = [], ""                  # ตัวอักษร normalize ของข้อความ → อยู่ใน token ไหน
+    for i, t in enumerate(toks):
+        n = norm(t)
+        written += n
+        owner += [i] * len(n)
+    if not written or not flags:
+        return text
+    where = [None] * len(written)            # ตัวอักษรของข้อความ → ตัวอักษรที่พูด
+    for blk in SequenceMatcher(None, written, spoken, autojunk=False).get_matching_blocks():
+        for k in range(blk.size):
+            where[blk.a + k] = blk.b + k
+    last = next((x for x in where if x is not None), None)
+    if last is None:                         # ข้อความต่างจากที่พูดทั้งหมด → เทียบตามสัดส่วน
+        where = [int(i * len(flags) / len(written)) for i in range(len(written))]
+    votes = [[0, 0] for _ in toks]
+    for i, x in enumerate(where):
+        last = x if x is not None else last
+        votes[owner[i]][flags[min(last, len(flags) - 1)]] += 1
+    out, keep = [], True
+    for t, (no, yes) in zip(toks, votes):
+        if no or yes:
+            keep = yes >= no
+        if keep:
+            out.append(t)
+    return re.sub(r"\s+", " ", "".join(out)).strip()
 
 
 def timing_map(chunks: list[Chunk], script: Script, intervals, pad: float,

@@ -113,9 +113,9 @@ def _write_cache(cache_path: str, key: dict, field: str, value, model: str, toke
 
 # ---------------------------------------------------------------- ตัดสินเทค
 
-def _prepare(chunks: list[Chunk], model: str | None):
+def _prepare(chunks: list[Chunk], model: str | None, db=None):
     """→ (ท่อนที่ส่ง, prompt, cache key) หรือ None ถ้าไม่มีท่อนที่มีเนื้อหา"""
-    cands = candidates(chunks)
+    cands = candidates(chunks, db)
     if not cands:
         return None
     model = model_name(model)
@@ -124,19 +124,21 @@ def _prepare(chunks: list[Chunk], model: str | None):
 
 
 def cached_decisions(chunks: list[Chunk], cache_path: str,
-                     model: str | None = None) -> list[dict] | None:
+                     model: str | None = None, db=None) -> list[dict] | None:
     """ผลตัดสินที่เคย cache ไว้ (ไม่เรียก API) — None = ยังไม่เคยให้ AI ตัดสิน transcript/รุ่นนี้"""
-    prep = _prepare(chunks, model)
+    prep = _prepare(chunks, model, db)
     if prep is None:
         return []
     return _read_cache(cache_path, prep[2])
 
 
 def decide_takes(chunks: list[Chunk], cache_path: str, model: str | None = None,
-                 client=None, log=print, progress=None) -> list[dict]:
-    """ส่ง transcript ให้ Claude → [{idx, action, category, reason, replaced_by}] (ใช้ cache ถ้า input เดิม)
-    client: ใส่ตัวปลอมตอน test ได้; None = anthropic.Anthropic() (อ่าน ANTHROPIC_API_KEY)"""
-    prep = _prepare(chunks, model)
+                 client=None, log=print, progress=None, db=None) -> list[dict]:
+    """ส่ง transcript ให้ Claude → [{idx, action, category, reason, replaced_by}] + ช่วงย่อยที่ตัด
+    [{part, category, reason, replaced_by, sure}] ต่อท้ายในรายการเดียวกัน (ใช้ cache ถ้า input เดิม)
+    client: ใส่ตัวปลอมตอน test ได้; None = anthropic.Anthropic() (อ่าน ANTHROPIC_API_KEY)
+    db: ระดับเสียงทั้งคลิป (ใช้แบ่งช่วงย่อย) — ต้องส่งค่าเดียวกันให้ apply_decisions"""
+    prep = _prepare(chunks, model, db)
     if prep is None:
         return []
     cands, user, key = prep
@@ -149,8 +151,10 @@ def decide_takes(chunks: list[Chunk], cache_path: str, model: str | None = None,
                                       client, log, progress and (lambda n: progress(n, len(cands))))
     if not isinstance(data, dict) or not isinstance(data.get("decisions"), list):
         raise LLMError("อ่านคำตอบของ AI ไม่ได้: ไม่มี decisions")
-    _write_cache(cache_path, key, "decisions", data["decisions"], served, tokens)
-    return data["decisions"]
+    parts = [d for d in data.get("cut_parts") or [] if isinstance(d, dict) and "part" in d]
+    out = data["decisions"] + parts
+    _write_cache(cache_path, key, "decisions", out, served, tokens)
+    return out
 
 
 # ---------------------------------------------------------------- แก้คำผิดในซับ

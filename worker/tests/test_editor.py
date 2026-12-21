@@ -22,9 +22,11 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setattr(s, "DATA", str(tmp_path))
     monkeypatch.setattr(s, "JOBS", {})
     monkeypatch.setattr(s, "CHUNKS", {})
+    monkeypatch.setattr(s, "ENERGY", {})
     d = tmp_path / "projects" / PID
     (d / "exports").mkdir(parents=True)
     (d / "waveform.json").write_text("[]")
+    (d / "energy.json").write_text("[]")
     shutil.copy(fixture("tomorrowland.asr.json"), d / "transcript.json")
     st = {"id": PID, "name": "tl", "created": 0, "media_file": "media.wav",
           "has_video": False,
@@ -95,8 +97,8 @@ def test_llm_button_uses_ai_decisions_then_cache(noscript, monkeypatch):
     fake = FakeClient(decisions)
     real = s.decide_takes
     monkeypatch.setattr(s, "decide_takes",
-                        lambda chunks, path, progress=None:
-                        real(chunks, path, client=fake, log=lambda m: None, progress=progress))
+                        lambda chunks, path, progress=None, **k:
+                        real(chunks, path, client=fake, log=lambda m: None, progress=progress, **k))
     c = TestClient(s.app)
 
     before = c.get(f"/api/projects/{PID}").json()["analysis"]
@@ -121,7 +123,7 @@ def test_llm_button_rejected_when_script_exists(project):
 
 
 def test_llm_button_error_message(noscript, monkeypatch):
-    def boom(chunks, path, progress=None):
+    def boom(chunks, path, progress=None, **k):
         raise s.LLMError("ไม่พบ API key — ใส่ ANTHROPIC_API_KEY ใน .env")
     monkeypatch.setattr(s, "decide_takes", boom)
     r = TestClient(s.app).post(f"/api/projects/{PID}/llm")
@@ -193,7 +195,7 @@ def test_ai_status_while_running(noscript, monkeypatch):
     seen = []
     c = TestClient(s.app)
 
-    def fake(chunks, path, progress=None):
+    def fake(chunks, path, progress=None, **k):
         progress(0, 20)
         seen.append(c.get(f"/api/projects/{PID}/ai").json())
         progress(7, 20)
@@ -276,7 +278,7 @@ def test_auto_ai_after_transcription(noscript, monkeypatch):
     monkeypatch.setattr(s, "AUTO_AI", True)
     calls, gate = [], threading.Event()
 
-    def fake_takes(ch, path, progress=None):
+    def fake_takes(ch, path, progress=None, **k):
         calls.append("takes")
         gate.wait(5)                                   # ค้างไว้ → ดูว่าหน้าเว็บยังเห็นเป็น "กำลังทำ"
     monkeypatch.setattr(s, "decide_takes", fake_takes)
@@ -339,3 +341,8 @@ def test_accept_all_subtitle_suggestions_and_undo(noscript, monkeypatch):
               json={"edits": {i: None for i in sugg}}).json()["analysis"]       # เลิกทำ
     assert all(x["sub_src"] != "user" for x in a["chunks"])
     assert c.put(f"/api/projects/{PID}/subtitles", json={"edits": {999: "x"}}).status_code == 404
+
+
+def test_clean_overrides_accepts_part_ids():
+    assert s.clean_overrides({"3": "full", "15b": "drop", "15c": "keep", "15d": "full",
+                              "x": "drop", "4": "maybe"}) == {"3": "full", "15b": "drop", "15c": "keep"}

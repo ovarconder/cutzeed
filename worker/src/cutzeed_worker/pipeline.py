@@ -11,6 +11,7 @@ from .fcpxml import build_fcpxml
 from .asr import transcribe_chunks
 from .chunk import Chunk
 from .llm_takes import apply_decisions
+from .parts import part_cut_plan
 from .script import Script
 from .subtitles import merge_subtitles, wrap_subtitles
 from .takes import coverage_warnings, prepare_chunk, select_takes
@@ -75,25 +76,38 @@ def get_chunks(inp: str, cache_path: str, params: Params, get_transcriber,
 def analyze(chunks: list[Chunk], duration: float, script_text: str, params: Params,
             overrides: dict[str, str] | None = None,
             decisions: list[dict] | None = None,
-            subtitle_text: dict[int, str] | None = None) -> dict:
+            subtitle_text: dict[int, str] | None = None, energy=None) -> dict:
     """เทียบกับสคริปต์ + เลือกเทค → ผลสำหรับรายงาน/UI
     overrides: {"<idx>": "keep"|"drop"|"full"} ที่ผู้ใช้แก้เอง → ใช้กับ intervals/timing
                ("full" = เก็บทั้งท่อน ไม่ตัดท้าย/ไม่ตัด เอ่อ กลางท่อน — ดึงส่วนที่ระบบตัดกลับมา)
     decisions: ผลตัดสินของ AI (โหมดไม่มีสคริปต์) — None = ตัดแค่ filler
-    subtitle_text: ข้อความซับที่ AI แก้คำผิดแล้ว {idx: ข้อความ} (โหมดไม่มีสคริปต์)"""
+    subtitle_text: ข้อความซับที่ AI แก้คำผิดแล้ว {idx: ข้อความ} (โหมดไม่มีสคริปต์)
+    energy: ระดับเสียงทั้งคลิป (parts.energy_db) ใช้แบ่งช่วงย่อย — ต้องเป็นค่าเดียวกับตอนให้ AI ตัดสิน
+    overrides ของช่วงย่อย: {"15b": "keep"|"drop"} (รหัสช่วงย่อยจาก chunks[i]["parts"])"""
     script = Script.parse(script_text)
     if not script and decisions is not None:
-        kept = apply_decisions(chunks, decisions)
+        kept = apply_decisions(chunks, decisions, energy)
     else:
         kept = select_takes(chunks, script, params.min_score)
     warns = coverage_warnings(kept, script)
 
     ov = overrides or {}
+    base = {c.idx: (c.speech_start, c.cut_end, list(c.inner_cuts)) for c in chunks}
+    for c in chunks:                                     # ช่วงย่อยที่ AI ตัด
+        apply_parts(c, {p.id for p in c.parts if p.state == "drop"})
     cut_info = {c.idx: removed_parts(c) for c in chunks}    # ส่วนที่ระบบตัด (ก่อนผู้ใช้ดึงกลับ)
-    for c in chunks:
-        if ov.get(str(c.idx)) == "full":
+    all_cut = set()
+    for c in chunks:                                     # ที่ผู้ใช้แก้เอง: ทั้งท่อน / ทีละช่วงย่อย
+        c.speech_start, c.cut_end, c.inner_cuts = base[c.idx][0], base[c.idx][1], list(base[c.idx][2])
+        full = ov.get(str(c.idx)) == "full"
+        if full:
             c.cut_end, c.inner_cuts = None, []
+        drop = {p.id for p in c.parts
+                if (ov.get(p.id) or ("keep" if full else p.state)) == "drop"}
+        if not apply_parts(c, drop):
+            all_cut.add(c.idx)
     keep_idx = {c.idx for c in chunks if (ov.get(str(c.idx)) or c.action) in ("keep", "full")}
+    keep_idx -= all_cut                                  # ตัดทุกช่วงย่อย = ตัดทั้งท่อน
     final = [c for c in chunks if c.idx in keep_idx]
     intervals = build_intervals(final, duration, params.pad, params.max_pause)
     fixed = (subtitle_text or {}) if not script else {}
@@ -113,10 +127,26 @@ def analyze(chunks: list[Chunk], duration: float, script_text: str, params: Para
                     "sub_text": None if script else kept_text(c, fixed.get(c.idx, c.text)).strip(),
                     "keep_start": round(ks, 3), "keep_end": round(ke, 3),
                     "full_end": round(min(duration, c.speech_end + params.pad), 3),
-                    "removed": cut_info[c.idx]})
+                    "removed": cut_info[c.idx],
+                    "parts": [{**p.to_dict(), "state": ov.get(p.id) or p.state} for p in c.parts]})
     return {"duration": duration, "chunks": out, "intervals": intervals, "timing": timing,
             "warnings": warns, "sentences": script.sentences, "has_script": bool(script),
             "kept_seconds": round(sum(e - s for s, e in intervals), 2)}
+
+
+def apply_parts(c: Chunk, drop: set[str]) -> bool:
+    """ตัดช่วงย่อย drop ออกจากท่อน (เลื่อนจุดเริ่ม/จุดจบ หรือเพิ่มช่วงตัดกลางท่อน)
+    → False ถ้าตัดหมดทุกช่วง (= ทั้งท่อนหายไป)"""
+    if not c.parts or not drop:
+        return True
+    plan = part_cut_plan(c.parts, drop, c.speech_start, c.keep_end(), c.inner_cuts)
+    if plan is None:
+        return False
+    lo, hi, inner = plan
+    c.speech_start, c.inner_cuts = lo, inner
+    if hi < c.keep_end() - 1e-6:
+        c.cut_end = hi
+    return True
 
 
 def removed_parts(c: Chunk) -> dict | None:

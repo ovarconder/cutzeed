@@ -10,18 +10,19 @@ import anthropic
 from dotenv import find_dotenv, load_dotenv
 
 from .asr import Transcriber
-from .audio import has_video
+from .audio import SR, has_video, load_audio
 from .llm import DEFAULT_MODEL, LLMError, decide_takes, fix_subtitles, friendly_error
 from .llm_fix import split_fixes
+from .parts import energy_db
 from .pipeline import (Params, analyze, get_chunks, report_text, write_fcpxml,
                        write_timing_files)
 from .render import render
 
 
-def llm_decisions(chunks, cache_path: str, model: str | None):
+def llm_decisions(chunks, cache_path: str, model: str | None, db=None):
     """เรียก AI ตัดสินเทค; ใช้ไม่ได้ → None (กลับไปตัดแค่ filler) พร้อมบอกเหตุผล"""
     try:
-        return decide_takes(chunks, cache_path, model)
+        return decide_takes(chunks, cache_path, model, db=db)
     except (LLMError, anthropic.AnthropicError) as e:
         print(f"⚠ {friendly_error(e)}")
     print("  → ตัดแค่ช่วงเงียบ/เอ่อ แทน")
@@ -88,14 +89,15 @@ def main(argv=None):
     chunks, duration = get_chunks(inp, p("_transcript.json"), params,
                                   lambda: Transcriber(args.backend, args.model),
                                   retranscribe=args.retranscribe)
-    decisions = None
+    decisions, db = None, None
     if script_text.strip():
         print("[3/3] เทียบกับสคริปต์ + เลือกเทค")
     elif args.no_llm:
         print("[3/3] ไม่มีสคริปต์ + ปิด AI → ตัดแค่ช่วงเงียบ/เอ่อ")
     else:
         print("[3/3] ไม่มีสคริปต์ → ให้ AI ตัดสินเทคซ้ำ")
-        decisions = llm_decisions(chunks, p("_llm.json"), args.llm_model)
+        db = energy_db(load_audio(inp), SR)         # ระดับเสียง → แบ่งช่วงย่อยตามจุดที่หยุดพูด
+        decisions = llm_decisions(chunks, p("_llm.json"), args.llm_model, db)
     fixes = {}
     if not script_text.strip() and not args.no_llm:
         context = args.context
@@ -104,7 +106,7 @@ def main(argv=None):
                 context = f"{context}\n{f.read()}".strip()
         fixes = llm_fixes(chunks, context, p("_llm_fix.json"), args.llm_model)
     res = analyze(chunks, duration, script_text, params, decisions=decisions,
-                  subtitle_text=fixes)
+                  subtitle_text=fixes, energy=db)
     report = report_text(os.path.basename(inp), res)
     print("\n" + report)
     with open(p("_report.txt"), "w", encoding="utf-8") as f:

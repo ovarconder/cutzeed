@@ -54,8 +54,9 @@ def prepare_chunk(c: Chunk, script: Script | None = None):
                 times.append(ws + (we - ws) * k / max(1, len(wn)))
         c.norm_text, c.char_times = "".join(chars), times
         c.norm_words = [(ws, we, n(w)) for ws, we, w in words[lo:hi]]
+        c.raw_words = [w for _, _, w in words[lo:hi]]
     else:
-        c.norm_words = []
+        c.norm_words, c.raw_words = [], []
         c.norm_text = "" if n(c.text) in FILLERS else n(c.text)
         k = max(1, len(c.norm_text))
         c.char_times = [c.start + (c.end - c.start) * i / k for i in range(len(c.norm_text))]

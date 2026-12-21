@@ -28,12 +28,15 @@ class Chunk:
     inner_cuts: list = field(default_factory=list)  # [(s, e)] ช่วงที่ตัดกลางท่อน (พูดผิดแล้วพูดใหม่ทันที)
     sure: bool = True             # ระบบมั่นใจในการตัดสินท่อนนี้ไหม (ไม่ชัวร์ → ให้ผู้ใช้เลือก)
     suggest: str | None = None    # ไม่ชัวร์: ทางเลือกที่ระบบเอนไปทาง ("drop" = อาจต้องตัด) — action ยังเป็น keep ไว้ก่อน
+    raw_words: list = field(default_factory=list)   # คำเดิมจาก Whisper คู่กับ norm_words
+    parts: list = field(default_factory=list)       # ช่วงย่อย (parts.Part) — [] = ทั้งท่อนเป็นช่วงเดียว
 
     def reset(self):
         self.action, self.category, self.reason = "keep", "keep", ""
         self.cut_end, self.span, self.score = None, None, 0.0
         self.inner_cuts = []
         self.sure, self.suggest = True, None
+        self.parts = []
 
     def keep_end(self) -> float:
         return self.cut_end if self.cut_end is not None else self.speech_end

@@ -43,6 +43,7 @@ worker/
     asr.py                ถอดเสียง (mlx-whisper / faster-whisper)
     takes.py              จับคู่ท่อนเสียงกับสคริปต์ + เลือกเทค (pure)
     timing.py             ช่วงที่เก็บ, เวลาแต่ละหน้า, ซับ .srt (pure)
+    parts.py              แบ่งท่อนเป็นช่วงย่อย (กลุ่มคำ) ตามจุดหยุดพูด/พูดซ้ำ — ตัด/เก็บทีละช่วง (pure)
     render.py             ffmpeg render
     pipeline.py           Params, ถอดเสียง+cache, analyze, รายงาน
     cli.py                คำสั่ง cutzeed-cut

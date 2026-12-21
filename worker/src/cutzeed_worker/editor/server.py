@@ -29,11 +29,12 @@ from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
 from ..asr import Transcriber
-from ..audio import has_video, waveform_peaks
+from ..audio import SR, has_video, load_audio, waveform_peaks
 from ..chunk import Chunk
 from ..llm import (LLMError, cached_decisions, cached_fixes, decide_takes, fix_subtitles,
                    friendly_error, model_name)
 from ..llm_fix import clean_words, split_fixes, subtitle_texts
+from ..parts import energy_db
 from ..pipeline import Params, analyze, get_chunks, write_fcpxml, write_timing_files
 from ..render import render
 from ..timing import kept_text
@@ -51,6 +52,7 @@ _state_lock = threading.Lock()
 _jobs_lock = threading.Lock()          # กันเริ่มงาน/จบงานชนกัน
 JOBS: dict[str, dict] = {}             # สถานะงานที่กำลังถอดเสียง (อยู่ในหน่วยความจำ)
 CHUNKS: dict[str, tuple] = {}          # cache chunks ที่โหลดแล้ว: id → (chunks, duration)
+ENERGY: dict[str, list] = {}           # cache ระดับเสียง (ใช้แบ่งช่วงย่อย): id → [dB ทุก 10 ms]
 LLM_RUNNING: set[str] = set()          # โปรเจกต์ที่กำลังให้ AI ตัดสินอยู่ (กันกดซ้ำ)
 AI_PROGRESS: dict[str, dict] = {}      # ความคืบหน้าของ AI ที่กำลังทำ (ให้หน้าเว็บถามระหว่างรอ)
 
@@ -127,6 +129,7 @@ def run_job(pid: str, retranscribe: bool):
                 log("สร้าง waveform")
                 with open(wf, "w") as f:
                     json.dump(waveform_peaks(mp), f)
+            get_energy(pid, st)
             job["phase"] = "waiting"
             with _transcriber_lock:
                 job["phase"] = "transcribing"
@@ -162,7 +165,8 @@ def auto_ai(pid: str, job: dict, log, stage):
     try:
         chunks = CHUNKS[pid][0]
         context = load_state(pid).get("context") or ""
-        steps = (("ai_takes", "takes", lambda p: decide_takes(chunks, llm_path(pid), progress=p)),
+        steps = (("ai_takes", "takes", lambda p: decide_takes(chunks, llm_path(pid), progress=p,
+                                                               db=get_energy(pid))),
                  ("ai_fix", "fix", lambda p: fix_subtitles(chunks, context, fix_path(pid), progress=p)))
         for name, kind, run in steps:
             stage(name)
@@ -254,6 +258,27 @@ def get_loaded_chunks(pid: str, st: dict):
     return CHUNKS[pid]
 
 
+def get_energy(pid: str, st: dict | None = None) -> list:
+    """ระดับเสียงทั้งคลิป (ทุก 10 ms) — คำนวณครั้งแรกจากไฟล์ แล้วเก็บลง energy.json
+    ต้องได้ค่าเดิมทุกครั้ง: ช่วงย่อยที่ส่งให้ AI กับที่ใช้ตัดจริงต้องตรงกัน"""
+    if pid not in ENERGY:
+        p = os.path.join(pdir(pid), "energy.json")
+        try:
+            with open(p) as f:
+                ENERGY[pid] = json.load(f)
+        except (OSError, ValueError):
+            try:
+                db = energy_db(load_audio(media_path(pid, st or load_state(pid))), SR)
+            except Exception:                  # อ่านเสียงไม่ได้ → แบ่งช่วงย่อยจากข้อความอย่างเดียว
+                traceback.print_exc()
+                return []
+            with open(p + ".tmp", "w") as f:
+                json.dump(db, f)
+            os.replace(p + ".tmp", p)
+            ENERGY[pid] = db
+    return ENERGY[pid]
+
+
 def ai_start(pid: str, kind: str, total: int | None):
     """จองให้ AI ทำงานกับโปรเจกต์นี้ (กันกดซ้ำ) + เริ่มนับ progress → คืน progress callback"""
     with _jobs_lock:
@@ -319,14 +344,15 @@ def analysis_for(pid: str, st: dict) -> dict:
     words = load_words()
     context = st.get("context") or ""
     if not (st["script"] or "").strip():
-        decisions = cached_decisions(chunks, llm_path(pid))
+        decisions = cached_decisions(chunks, llm_path(pid), db=get_energy(pid, st))
         fixes = cached_fixes(chunks, context, fix_path(pid))
         ai, suggest = split_fixes(chunks, fixes or [], context)   # ชัวร์ใช้เลย / ไม่ชัวร์ให้ผู้ใช้เลือก
         subs = subtitle_texts(chunks, ai, st.get("sub_edits"), words)
         no_words = subtitle_texts(chunks, ai, st.get("sub_edits"))
         by_word = {i for i, t in subs.items() if t != no_words.get(i)}     # ท่อนที่แก้ด้วย "แก้คำทั้งคลิป"
     res = analyze(chunks, duration, st["script"], params_of(st), st.get("overrides") or {},
-                  decisions=decisions, subtitle_text=subs)
+                  decisions=decisions, subtitle_text=subs,
+                  energy=get_energy(pid, st) if decisions is not None else None)
     edits = st.get("sub_edits") or {}
     by_idx = {c.idx: c for c in chunks}
     for c in res["chunks"]:            # ซับท่อนนี้มาจากไหน: แก้เอง / AI / ถอดเสียง
@@ -466,7 +492,7 @@ def llm_decide(pid: str):
         raise HTTPException(409, "ยังถอดเสียงไม่เสร็จ")
     progress = ai_start(pid, "takes", None)
     try:
-        decide_takes(loaded[0], llm_path(pid), progress=progress)
+        decide_takes(loaded[0], llm_path(pid), progress=progress, db=get_energy(pid, st))
     except (LLMError, anthropic.AnthropicError) as e:
         raise HTTPException(502, friendly_error(e))
     finally:
@@ -627,7 +653,14 @@ class ExportReq(BaseModel):
 
 
 def clean_overrides(ov: dict[str, str]) -> dict[str, str]:
-    return {k: v for k, v in ov.items() if v in ("keep", "drop", "full")}
+    """{"<idx>": keep/drop/full} ทั้งท่อน · {"<idx><a-z>": keep/drop} ทีละช่วงย่อย"""
+    out = {}
+    for k, v in ov.items():
+        if k.isdigit() and v in ("keep", "drop", "full"):
+            out[k] = v
+        elif re.fullmatch(r"\d+([a-z]|_\d+)", k) and v in ("keep", "drop"):
+            out[k] = v
+    return out
 
 
 def state_with_overrides(pid: str, overrides: dict[str, str] | None) -> dict:
@@ -703,6 +736,7 @@ def delete_project(pid: str):
     if JOBS.get(pid, {}).get("phase") in ("waiting", "transcribing"):
         raise HTTPException(409, "กำลังถอดเสียงอยู่ ลบไม่ได้")
     CHUNKS.pop(pid, None)
+    ENERGY.pop(pid, None)
     shutil.rmtree(d)
     return {"ok": True}
 

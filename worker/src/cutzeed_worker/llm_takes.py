@@ -8,16 +8,19 @@ from rapidfuzz import fuzz
 
 from .chunk import Chunk
 from .fillers import apply_mid_fillers
+from .parts import next_restart, split_parts
 from .restarts import word_boundary
 from .takes import FILLER_REASON, prepare_chunk
 
-PROMPT_VERSION = 3          # เปลี่ยน prompt/schema แล้วเพิ่มเลขนี้ → cache เก่าใช้ไม่ได้
+PROMPT_VERSION = 4          # เปลี่ยน prompt/schema แล้วเพิ่มเลขนี้ → cache เก่าใช้ไม่ได้
 
 # ทิ้งท่อนว่าเป็นเทคเก่า (retake): ท่อนยาวต้องมีหลักฐานว่าถูกพูดซ้ำจริง
 SHORT_FRAGMENT = 15         # ท่อนสั้นกว่านี้ (ตัวอักษรหลัง normalize) = เศษคำ เชื่อ AI ได้เลย
 RETAKE_MIN_COVER = 60       # ท่อนยาว: ข้อความต้องถูกพูดซ้ำในท่อนที่พูดแทน ≥ เท่านี้ % ถึงจะทิ้งทั้งท่อน
 RESTART_HEAD = 12           # หาจุดเริ่มพูดใหม่กลางท่อน: เทียบต้นท่อนที่พูดแทนกี่ตัวอักษร
 RESTART_MIN_SIM = 80        #   ต้องคล้ายกันอย่างน้อยเท่านี้
+PART_LOOKAHEAD = 2          # ช่วงย่อยที่เป็นเทคเก่า: หาว่าถูกพูดซ้ำในส่วนที่เหลือของท่อน + ท่อนถัดไปอีกกี่ท่อน
+PART_SHORT_OFF = 20         # ช่วงย่อยที่พูดกับตัวเอง/filler ยาวไม่เกินนี้ (ตัวอักษร) เชื่อ AI ได้
 
 SYSTEM_PROMPT = """\
 คุณเป็นผู้ช่วยตัดต่อวิดีโอ/เสียงพากย์ภาษาไทย ผู้พูดอัดคลิปโดยไม่มีสคริปต์ พูดผิดแล้วพูดใหม่ได้หลายรอบ
@@ -42,6 +45,19 @@ sure: true เมื่อมั่นใจ, false เมื่อกำกว�
 ท่อนที่ sure = false ผู้ใช้จะเป็นคนเลือกเองว่าจะตัดหรือเก็บ
 ตอบทุก idx ที่ได้รับ ครั้งละหนึ่งรายการ เหตุผล (reason) เขียนภาษาไทยสั้นๆ เช่น "เทคเก่า → ใช้ท่อน #12 แทน"
 replaced_by ใส่เฉพาะ retake ที่เหลือใส่ null
+
+ช่วงย่อย: ท่อนที่มีหลายประโยค ระบบแบ่งเป็นช่วงย่อยให้แล้ว (รหัสเช่น 15a, 15b) ตามจุดที่หยุดพูดหรือพูดซ้ำ
+ถ้าท่อนนั้นเก็บไว้ แต่มีบางช่วงย่อยที่ควรตัด ให้ใส่ใน cut_parts (ช่วงย่อยที่ไม่ได้ใส่ = เก็บ):
+- retake: ช่วงย่อยที่พูดผิดหรือพูดไม่จบ แล้วพูดใหม่ในช่วงย่อยถัดไปหรือท่อนถัดไป
+  เช่น 7b "สั่งได้ที่ไล" แล้ว 7c "สั่งได้ที่ไลน์นะคะ" → ตัด 7b, replaced_by = "7c"
+  หรือ 9b "เลี้ยวซ้ายตรงไป" แล้วท่อน #10 พูด "เลี้ยวขวาตรงไปนะคะ" → ตัด 9b, replaced_by = "10"
+- off_script: พูดกับตัวเองหรือคนหลังกล้องปนอยู่ในท่อน เช่น "เอ๊ะ...ยังไงนะ", "ไม่ใช่ๆ"
+- filler: มีแต่เสียง เอ่อ/อ่า
+- ช่วงท้ายของท่อนที่ผู้พูดพูดใหม่หลังจากพูดว่า "ไม่ๆ"/"ผิด" (ท่อนพูดกับตัวเองคั่นอยู่) ก็เป็น retake
+  เช่น 4c "แล้วเลี้ยวซ้าย" → #5 "ไม่ๆ" → #6 "แล้วเลี้ยวขวานะคะ" → ตัด 4c และทิ้ง #5
+  ถ้าส่วนที่พูดผิดกินหลายช่วงย่อยติดกัน ให้ใส่ทุกช่วง
+ไม่ต้องใส่ช่วงย่อยของท่อนที่ทิ้งทั้งท่อนแล้ว ห้ามตัดช่วงย่อยที่เป็นเนื้อหาซึ่งไม่ได้ถูกพูดซ้ำที่ไหนเลย
+sure ของช่วงย่อยใช้หลักเดียวกับท่อน
 """
 
 DECISION_SCHEMA = {
@@ -63,27 +79,51 @@ DECISION_SCHEMA = {
                 "required": ["idx", "action", "category", "reason", "replaced_by", "sure"],
                 "additionalProperties": False,
             },
-        }
+        },
+        "cut_parts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "part": {"type": "string"},
+                    "category": {"type": "string", "enum": ["retake", "off_script", "filler"]},
+                    "reason": {"type": "string"},
+                    "replaced_by": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                    "sure": {"type": "boolean"},
+                },
+                "required": ["part", "category", "reason", "replaced_by", "sure"],
+                "additionalProperties": False,
+            },
+        },
     },
-    "required": ["decisions"],
+    "required": ["decisions", "cut_parts"],
     "additionalProperties": False,
 }
 
 _DROP_CATEGORIES = {"retake", "off_script", "filler"}
 
 
-def candidates(chunks: list[Chunk]) -> list[Chunk]:
-    """เตรียมท่อน (ตัด filler หัว/ท้าย) → ท่อนที่มีเนื้อหา ส่งให้ LLM ตัดสิน
-    ท่อนที่ว่าง/มีแต่ filler ไม่ต้องส่ง (ทิ้งเองได้)"""
+def candidates(chunks: list[Chunk], db=None) -> list[Chunk]:
+    """เตรียมท่อน (ตัด filler หัว/ท้าย + แบ่งช่วงย่อย) → ท่อนที่มีเนื้อหา ส่งให้ LLM ตัดสิน
+    ท่อนที่ว่าง/มีแต่ filler ไม่ต้องส่ง (ทิ้งเองได้)
+    db: ระดับเสียงทั้งคลิป (parts.energy_db) ใช้หาจุดหยุดพูดกลางท่อน — None = แบ่งจากข้อความอย่างเดียว"""
     for c in chunks:
         c.reset()
         prepare_chunk(c)
-    return [c for c in chunks if c.norm_text]
+    cands = [c for c in chunks if c.norm_text]
+    for i, c in enumerate(cands):
+        nxt = [x.norm_text for x in cands[i + 1:i + 1 + PART_LOOKAHEAD]]
+        c.parts = split_parts(c.idx, c.norm_words, c.raw_words, c.speech_start, c.speech_end,
+                              db, nxt)
+    return cands
 
 
 def build_user_prompt(chunks: list[Chunk]) -> str:
-    """รายการท่อนสำหรับ LLM:  #idx [start-end] ข้อความ"""
-    lines = [f"#{c.idx} [{c.start:.2f}-{c.end:.2f}] {c.text.strip()}" for c in chunks]
+    """รายการท่อนสำหรับ LLM:  #idx [start-end] ข้อความ  (+ ช่วงย่อยของท่อนที่แบ่งได้)"""
+    lines = []
+    for c in chunks:
+        lines.append(f"#{c.idx} [{c.start:.2f}-{c.end:.2f}] {c.text.strip()}")
+        lines += [f"    {p.id}: {p.text}" for p in c.parts]
     return "ท่อนทั้งหมด (เรียงตามเวลา):\n" + "\n".join(lines)
 
 
@@ -135,14 +175,92 @@ def retake_verdict(c: Chunk, replaced_by, by_chunk: dict[int, Chunk]):
                     f"และหาจุดที่เริ่มพูดใหม่ไม่เจอ → เก็บไว้")
 
 
-def apply_decisions(chunks: list[Chunk], decisions: list[dict]) -> list[Chunk]:
+def part_verdict(c: Chunk, k: int, d: dict, after: list[Chunk]) -> tuple[bool, str]:
+    """AI บอกว่าช่วงย่อยที่ k ของท่อน c ควรตัด → เช็กหลักฐานในข้อความ → (ชัวร์ไหม, หมายเหตุ)
+    - เทคเก่า: ข้อความต้องถูกพูดซ้ำในช่วงย่อยที่เหลือของท่อน หรือท่อนถัดๆ ไป
+    - พูดกับตัวเอง/filler: ต้องสั้น (ช่วงยาวมักเป็นเนื้อหา)"""
+    p = c.parts[k]
+    if d.get("category") == "retake":
+        later = "".join(x.norm for x in c.parts[k + 1:])
+        later += "".join(x.norm_text for x in after[:PART_LOOKAHEAD])
+        cov = coverage(p.norm, later)
+        if cov >= RETAKE_MIN_COVER:
+            return True, ""
+        return False, f"ข้อความถูกพูดซ้ำแค่ {cov:.0f}%"
+    if len(p.norm) <= PART_SHORT_OFF:
+        return True, ""
+    return False, "ช่วงยาว อาจเป็นเนื้อหา"
+
+
+def tail_retakes(cands: list[Chunk]) -> None:
+    """ท่อนที่เก็บไว้ แต่ท่อนถัดไปพูดท้ายท่อนนี้ใหม่ (AI อาจมองข้าม) → ตัดช่วงท้ายที่เป็นเทคเก่า
+    เช่น "...ถึงร้านแล้ว | แล้วเลี้ยวซ้าย" → "ไม่ๆ" → "แล้วเลี้ยวขวานะคะ"
+    ชัวร์เมื่อมีท่อนพูดกับตัวเองที่ทิ้งไปคั่นอยู่ (ผู้พูดบอกเองว่าผิด) ไม่งั้นแค่เสนอ"""
+    for i, c in enumerate(cands):
+        if c.action != "keep" or len(c.parts) < 2:
+            continue
+        between = []
+        for r in cands[i + 1:i + 1 + PART_LOOKAHEAD]:
+            k = next_restart(c.norm_words, r.norm_text) if r.action == "keep" else None
+            if k is None:
+                between.append(r)
+                continue
+            t = c.norm_words[k][0]
+            tail = [p for p in c.parts if p.start >= c.norm_words[k - 1][1] - 0.05 and p.start <= t + 0.5]
+            if not tail:
+                break
+            tail = c.parts[c.parts.index(tail[0]):]
+            if (any(p.state == "drop" or p.suggest for p in tail) or tail[0] is c.parts[0]
+                    or tail[0].start >= c.keep_end() - 0.05):    # ตัดท้ายไปแล้ว (AI บอกว่าเทคเก่า)
+                break
+            told = any(b.action == "drop" and b.category == "off_script" for b in between)
+            for p in tail:
+                p.category = "retake"
+                p.reason = f"พูดใหม่ในท่อน #{r.idx}"
+                if told:
+                    p.state = "drop"
+                else:
+                    p.sure, p.suggest = False, "drop"
+            break
+
+
+def apply_part_decisions(cands: list[Chunk], part_ds: list[dict]) -> None:
+    """ผลตัดสินช่วงย่อย → ตั้ง state/sure ให้ Part (ยังไม่ตัดจริง — pipeline.apply_parts ตัดทีหลัง
+    เพื่อให้ผู้ใช้สลับเก็บ/ตัดทีละช่วงได้)"""
+    where = {}
+    for i, c in enumerate(cands):
+        for k, p in enumerate(c.parts):
+            where[p.id] = (i, k)
+    for d in part_ds:
+        loc = where.get(str(d.get("part") or ""))
+        if loc is None or d.get("category") not in _DROP_CATEGORIES:
+            continue
+        c = cands[loc[0]]
+        if c.action != "keep":
+            continue
+        p = c.parts[loc[1]]
+        ok, note = part_verdict(c, loc[1], d, cands[loc[0] + 1:])
+        p.category = d["category"]
+        p.reason = str(d.get("reason") or "").strip() or "AI แนะนำให้ตัดช่วงนี้"
+        if ok and d.get("sure") is not False:
+            p.state = "drop"
+        else:
+            p.sure, p.suggest = False, "drop"
+            if note:
+                p.reason = f"{p.reason} ({note})"
+
+
+def apply_decisions(chunks: list[Chunk], decisions: list[dict], db=None) -> list[Chunk]:
     """ใช้ผลตัดสินของ LLM → ตั้ง action/category/reason ให้ทุกท่อน, คืนท่อนที่เก็บ (เรียงตาม idx)
-    ท่อนว่าง/filler ทิ้งเสมอ; ท่อนที่ LLM ไม่ตอบหรือตอบไม่ถูกรูปแบบ → เก็บไว้ก่อน (ปลอดภัยกว่า)"""
-    by_idx = {}
+    ท่อนว่าง/filler ทิ้งเสมอ; ท่อนที่ LLM ไม่ตอบหรือตอบไม่ถูกรูปแบบ → เก็บไว้ก่อน (ปลอดภัยกว่า)
+    รายการที่มี "part" = ผลตัดสินช่วงย่อย (ต้องใช้ db เดียวกับตอนส่งให้ AI รหัสช่วงจึงตรงกัน)"""
+    by_idx, part_ds = {}, []
     for d in decisions:
-        if isinstance(d, dict) and isinstance(d.get("idx"), int):
+        if isinstance(d, dict) and "part" in d:
+            part_ds.append(d)
+        elif isinstance(d, dict) and isinstance(d.get("idx"), int):
             by_idx[d["idx"]] = d
-    candidates(chunks)                       # reset + เตรียม norm_text/speech_start
+    cands = candidates(chunks, db)           # reset + เตรียม norm_text/speech_start + ช่วงย่อย
     by_chunk = {c.idx: c for c in chunks}
     kept = []
     for c in chunks:
@@ -174,4 +292,6 @@ def apply_decisions(chunks: list[Chunk], decisions: list[dict]) -> list[Chunk]:
         c.span = (0, 0)
         apply_mid_fillers(c)                     # เอ่อ/อ่า กลางท่อน
         kept.append(c)
+    apply_part_decisions(cands, part_ds)
+    tail_retakes(cands)
     return kept

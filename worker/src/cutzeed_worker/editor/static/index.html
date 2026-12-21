@@ -66,6 +66,18 @@ main{display:grid;grid-template-columns:minmax(300px,1fr) minmax(380px,1.5fr) 30
 .citem .back{grid-row:1/3;grid-column:3;padding:2px 8px;font-size:12px}
 .citem.restored .ctext{color:var(--faint)}
 #cutsList{max-height:260px;overflow:auto}
+#askGroup{border:1px solid var(--accent);border-radius:10px;padding:10px}
+#askGroup h4{color:var(--accent)}
+.aitem{display:grid;grid-template-columns:24px 1fr;gap:2px 6px;padding:6px 4px;border-top:1px solid var(--line);font-size:13px}
+.aitem:first-child{border-top:0}
+.aitem .why2{grid-column:2;font-size:12px;color:var(--dim)}
+.aitem .acts{grid-column:2;display:flex;gap:6px;margin-top:4px}
+.aitem .acts button{padding:2px 10px;font-size:12px}
+.aitem.done{opacity:.6}
+@media (pointer:coarse){   /* จอสัมผัส: ปุ่มใหญ่พอกดด้วยนิ้ว */
+  .aitem .acts button,.citem .back,.citem .play,.aitem .play{min-height:40px;min-width:44px;font-size:14px}
+}
+.chunk .ask{display:inline-block;margin-left:6px;font-size:11px;padding:0 6px;border-radius:4px;background:var(--accent);color:var(--accent-ink);font-weight:600}
 .warn{margin:10px 6px;padding:10px;border:1px dashed #5b4a1f;border-radius:8px;color:#d9c28a;font-size:12.5px}
 .warn b{color:var(--accent)}
 
@@ -181,6 +193,11 @@ kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-b
         <div>
           <div class="stat"><span class="big mono" id="statNew">–</span><span class="from mono" id="statOld"></span></div>
           <div class="hint" id="statSub"></div>
+        </div>
+        <div class="group" id="askGroup" style="display:none">
+          <h4 id="askTitle">รอคุณเลือก</h4>
+          <div id="askList"></div>
+          <div class="hint" style="margin-top:4px">ระบบไม่แน่ใจตรงนี้ เลยเก็บไว้ก่อน · ฟังแล้วเลือกเองได้</div>
         </div>
         <div class="group" id="cutsGroup">
           <h4 id="cutsTitle">ตัดออกไปแล้ว</h4>
@@ -468,7 +485,7 @@ function renderTranscript(){
     const cat = CAT[c.category];
     const badge = cat ? `<span class="badge" style="background:${cat.color}">${cat.label}</span>` : "";
     return `<div class="chunk ${kept?"":"drop"} ${user?"user":""} ${c.idx===currentIdx?"current":""}" data-idx="${c.idx}">
-      <div class="t mono">${fmt(c.start)} – ${fmt(c.end)}${badge}</div>
+      <div class="t mono">${fmt(c.start)} – ${fmt(c.end)}${badge}${isUnsure(c) && overrides[c.idx] === undefined ? `<span class="ask">? รอเลือก</span>` : ""}</div>
       <button class="tog" data-tog="${c.idx}" title="${kept?"ตัดท่อนนี้":"เก็บท่อนนี้"} (X)">${kept?"✂ ตัด":"↺ เก็บ"}</button>
       <div class="txt">${escapeHtml(c.text || "…")}</div>
       ${c.reason && (!kept || c.category!=="keep") ? `<div class="why">${escapeHtml(c.reason)}</div>`:""}
@@ -576,7 +593,40 @@ function setOverride(idx, val){
   clearTimeout(saveT); saveT = setTimeout(saveOverrides, 400);
 }
 
+// ---------- รอคุณเลือก: จุดที่ระบบไม่ชัวร์ (เก็บไว้ก่อน จนกว่าผู้ใช้เลือก) ----------
+const isUnsure = c => c.sure === false;
+const undecided = () => A.chunks.filter(c => isUnsure(c) && overrides[c.idx] === undefined);
+function renderAsk(){
+  const items = A.chunks.filter(isUnsure);
+  $("askGroup").style.display = items.length ? "" : "none";
+  if (!items.length) return;
+  const left = undecided().length;
+  $("askTitle").textContent = left ? `รอคุณเลือก (${left} จุด)` : `รอคุณเลือก — เลือกครบแล้ว ✓`;
+  $("askList").innerHTML = items.map(c => {
+    const ov = overrides[c.idx];
+    const picked = ov === undefined ? "" : ov === "drop" ? "เลือกแล้ว: ตัด" : "เลือกแล้ว: เก็บ";
+    return `<div class="aitem ${picked ? "done" : ""}">
+      <button class="ghost play" data-aplay="${c.idx}" title="ฟังจากต้นฉบับ" style="padding:0 4px;font-size:11px">▶</button>
+      <span><b>#${c.idx}</b> ${escapeHtml(subText(c) || c.text || "…")}</span>
+      <span class="why2">${escapeHtml(c.reason || "AI ไม่แน่ใจว่าควรตัดไหม")}</span>
+      <span class="acts">${picked
+        ? `<span class="hint">${picked}</span><button class="ghost" data-aset="${c.idx}" data-v="">เปลี่ยน</button>`
+        : `<button data-aset="${c.idx}" data-v="drop">✂ ตัด</button><button data-aset="${c.idx}" data-v="keep">เก็บ</button>`}</span>
+    </div>`;
+  }).join("");
+  $("askList").onclick = e => {
+    const p = e.target.closest("[data-aplay]"), b = e.target.closest("[data-aset]");
+    if (p) { const c = A.chunks.find(x => x.idx === +p.dataset.aplay); seek(c.start, true, true); }
+    if (b) setOverride(+b.dataset.aset, b.dataset.v || undefined);
+  };
+}
+async function confirmUndecided(){
+  const n = A ? undecided().length : 0;
+  return !n || confirm(`ยังมี ${n} จุดที่รอคุณเลือก (ตอนนี้เก็บไว้ก่อน) — export เลยไหม?`);
+}
+
 function renderSide(){
+  renderAsk();
   renderCuts();
   $("statNew").textContent = fmt(editedLen());
   $("statOld").textContent = fmt(A.duration);
@@ -759,6 +809,7 @@ addEventListener("resize", drawTimeline);
 // ---------- export ----------
 async function doExport(audioOnly){
   if (!intervals.length) return toast("ไม่มีช่วงที่เก็บไว้");
+  if (!await confirmUndecided()) return;
   toast("กำลัง export…", 0);
   try{
     clearTimeout(saveT);   // ส่ง overrides ล่าสุดไปด้วย → server คำนวณช่วง + ซับจากชุดเดียวกัน
@@ -768,6 +819,7 @@ async function doExport(audioOnly){
 }
 function fileLinks(files){ return (files||[]).map(f=>`<div><a href="${f.url}" style="color:var(--accent)">⬇ ${escapeHtml(f.name)}</a></div>`).join(""); }
 $("exportTiming").onclick = async () => {
+  if (!await confirmUndecided()) return;
   try { clearTimeout(saveT);
         const r = await jpost(`/api/projects/${pid}/export_timing`, {overrides});
         toast(`ไฟล์เวลา + ซับ ✓ ${fileLinks(r.files)}<div class="hint mono">${escapeHtml(r.dir)}</div>`, 0); }

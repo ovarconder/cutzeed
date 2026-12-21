@@ -3,44 +3,56 @@
 <head>
 <meta charset="utf-8">
 <title>CutZeed Editor</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E✂%3C/text%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script>
-// จอเล็ก (มือถือ) → หน้าแบบมือถือ (เปิดหน้าคอมได้ด้วย ?desktop)
-if (matchMedia("(max-width: 760px)").matches && !location.search.includes("desktop")) location.replace("/m");
-</script>
 <script src="/core.js"></script>
 <style>
 :root{
-  --bg:#0f1012; --panel:#17181b; --panel2:#1e2024; --line:#2a2c31; --text:#e8e8ea; --dim:#8b8d94; --faint:#5a5c63;
-  --accent:#f2c14e; --accent-ink:#1a1505;
-  --c-retake:#e8664a; --c-off_script:#9b7be0; --c-filler:#d66ba0; --c-trimmed:#e0a83a; --c-adlib:#3fb6a8; --c-keep:#6c8cff;
-  --font:"Sukhumvit Set","Noto Sans Thai","IBM Plex Sans Thai",-apple-system,system-ui,sans-serif;
+  /* Quiet Luxury (skill effortless-luxury-ui): พื้นอุ่น + เส้นบาง + บรอนซ์เฉพาะปุ่มหลัก — ตรงกับหน้าหลัก */
+  --bg:#FAF9F6; --panel:#FFFFFF; --panel2:#F3F1EC; --line:rgba(28,25,23,.10); --line2:rgba(28,25,23,.18);
+  --text:#1C1917; --dim:#57534E; --faint:#78716C;
+  --accent:#7A5E36; --accent-ink:#FFFDF8; --accent-soft:rgba(122,94,54,.12);
+  --c-retake:#C9826F; --c-off_script:#A897C9; --c-filler:#C995AE; --c-trimmed:#D4B072; --c-adlib:#86BBA8; --c-keep:#8EA3C9;
+  --tl-bg:#F3F1EC; --tl-drop:#DAD5CC;
+  --font:"IBM Plex Sans Thai","Noto Sans Thai","Sukhumvit Set",-apple-system,system-ui,sans-serif;
   --mono:ui-monospace,"SF Mono",Menlo,monospace;
 }
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0E0E0F; --panel:#141416; --panel2:#1A1A1D; --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.16);
+    --text:#EDEBE7; --dim:#B5AFA8; --faint:#9C968F;
+    --accent:#C9A66B; --accent-ink:#1C1917; --accent-soft:rgba(201,166,107,.14);
+    --tl-bg:#141416; --tl-drop:#2A2A2E;
+  }
+}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.5 var(--font)}
-button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
-button:hover{border-color:#3c3f46}
-button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:16px/1.6 var(--font)}
+button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 14px;min-height:44px;cursor:pointer;
+  transition:border-color .2s ease-out,background .2s ease-out,transform .2s ease-out}
+button:hover{border-color:var(--line2)}
+button:active{transform:scale(.98)}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent;font-weight:600}
 button.ghost{background:transparent;border-color:transparent;color:var(--dim)}
 button.ghost:hover{color:var(--text)}
 button:disabled{opacity:.4;cursor:default}
-select,input,textarea{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+select,input,textarea{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;min-height:44px}
 .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 
-#app{display:grid;grid-template-rows:52px 1fr 170px;height:100vh}
+#app{display:grid;grid-template-rows:64px 1fr 170px;height:100vh}
 header{display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--line);background:var(--panel)}
-header .brand{font-weight:700;letter-spacing:.2px;margin-right:6px}
+header .brand{font-weight:700;letter-spacing:-.01em;margin-right:6px;white-space:nowrap}
+header button,header a{white-space:nowrap}
+header select{max-width:280px}
 header .brand b{color:var(--accent)}
 header .spacer{flex:1}
 header select{max-width:280px}
-#status{color:var(--dim);font-size:13px}
+#status{color:var(--dim);font-size:14px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 main{display:grid;grid-template-columns:minmax(300px,1fr) minmax(380px,1.5fr) 300px;min-height:0}
 .col{min-height:0;display:flex;flex-direction:column;border-right:1px solid var(--line)}
 .col:last-child{border-right:0}
-.col-head{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);color:var(--dim);font-size:13px}
+.col-head{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);color:var(--dim);font-size:14px}
 .col-head .title{color:var(--text);font-weight:600}
 
 /* transcript */
@@ -48,42 +60,42 @@ main{display:grid;grid-template-columns:minmax(300px,1fr) minmax(380px,1.5fr) 30
 .chunk{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:8px 10px;border-radius:8px;cursor:pointer;border:1px solid transparent}
 .chunk:hover{background:var(--panel2)}
 .chunk.current{border-color:var(--accent)}
-.chunk .t{font-size:11px;color:var(--faint)}
+.chunk .t{font-size:14px;color:var(--faint)}
 .chunk .txt{grid-column:1/2}
-.chunk.drop .txt{color:var(--faint);text-decoration:line-through;text-decoration-color:#55575e}
-.chunk .tog{grid-row:1/3;grid-column:2;align-self:center;padding:3px 8px;font-size:12px}
-.chunk .why{grid-column:1/2;font-size:12px;color:var(--dim)}
-.badge{display:inline-block;font-size:11px;padding:0 6px;border-radius:4px;margin-left:6px;vertical-align:1px;color:#111;font-weight:600}
+.chunk.drop .txt{color:var(--faint);text-decoration:line-through;text-decoration-color:var(--line2)}
+.chunk .tog{grid-row:1/3;grid-column:2;align-self:center;padding:3px 8px;font-size:14px}
+.chunk .why{grid-column:1/2;font-size:14px;color:var(--dim)}
+.badge{font-family:var(--font);display:inline-block;font-size:14px;padding:0 6px;border-radius:4px;margin-left:6px;vertical-align:1px;color:#111;font-weight:600}
 .chunk.user .t::after{content:" · แก้เอง";color:var(--accent)}
-.chunk .sub{grid-column:1/2;font-size:13px;color:var(--c-adlib)}
-.chunk .sub .src{font-size:11px;color:var(--faint);margin-right:4px}
+.chunk .sub{grid-column:1/2;font-size:14px;color:var(--c-adlib)}
+.chunk .sub .src{font-size:14px;color:var(--faint);margin-right:4px}
 .chunk .sub.gone{color:var(--faint);font-style:italic}
 .chunk .subedit{grid-column:1/2;display:flex;gap:6px;align-items:center}
 .chunk .subedit input{flex:1;min-width:0;padding:3px 8px}
-.chunk .subedit button{padding:3px 8px;font-size:12px}
-.chunk .edit{grid-column:2;padding:2px 8px;font-size:12px}
-#ctxIn{width:100%;min-height:70px;resize:vertical;font-size:13px}
-.citem{display:grid;grid-template-columns:24px 1fr auto;gap:2px 6px;align-items:center;padding:5px 6px;border-radius:6px;font-size:13px}
+.chunk .subedit button{padding:3px 8px;font-size:14px}
+.chunk .edit{grid-column:2;padding:2px 8px;font-size:14px}
+#ctxIn{width:100%;min-height:70px;resize:vertical;font-size:14px}
+.citem{display:grid;grid-template-columns:24px 1fr auto;gap:2px 6px;align-items:center;padding:5px 6px;border-radius:6px;font-size:14px}
 .citem:hover{background:var(--panel2)}
-.citem .play{padding:0 4px;font-size:11px}
-.citem .what{color:var(--dim);font-size:11px}
+.citem .play{padding:0 4px;font-size:14px}
+.citem .what{color:var(--dim);font-size:14px}
 .citem .ctext{grid-column:2/3;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.citem .back{grid-row:1/3;grid-column:3;padding:2px 8px;font-size:12px}
+.citem .back{grid-row:1/3;grid-column:3;padding:2px 8px;font-size:14px}
 .citem.restored .ctext{color:var(--faint)}
 #cutsList{max-height:260px;overflow:auto}
 #askGroup{border:1px solid var(--accent);border-radius:10px;padding:10px}
 #askGroup h4{color:var(--accent)}
-.aitem{display:grid;grid-template-columns:24px 1fr;gap:2px 6px;padding:6px 4px;border-top:1px solid var(--line);font-size:13px}
+.aitem{display:grid;grid-template-columns:24px 1fr;gap:2px 6px;padding:6px 4px;border-top:1px solid var(--line);font-size:14px}
 .aitem:first-child{border-top:0}
-.aitem .why2{grid-column:2;font-size:12px;color:var(--dim)}
+.aitem .why2{grid-column:2;font-size:14px;color:var(--dim)}
 .aitem .acts{grid-column:2;display:flex;gap:6px;margin-top:4px}
-.aitem .acts button{padding:2px 10px;font-size:12px}
+.aitem .acts button{padding:2px 10px;font-size:14px}
 .aitem.done{opacity:.6}
 @media (pointer:coarse){   /* จอสัมผัส: ปุ่มใหญ่พอกดด้วยนิ้ว */
   .aitem .acts button,.citem .back,.citem .play,.aitem .play{min-height:40px;min-width:44px;font-size:14px}
 }
-.chunk .ask{display:inline-block;margin-left:6px;font-size:11px;padding:0 6px;border-radius:4px;background:var(--accent);color:var(--accent-ink);font-weight:600}
-.warn{margin:10px 6px;padding:10px;border:1px dashed #5b4a1f;border-radius:8px;color:#d9c28a;font-size:12.5px}
+.chunk .ask{font-family:var(--font);display:inline-block;margin-left:6px;font-size:14px;padding:0 6px;border-radius:4px;background:var(--accent);color:var(--accent-ink);font-weight:600}
+.warn{margin:10px 6px;padding:12px;border:1px solid var(--c-trimmed);border-radius:12px;color:var(--text);background:var(--accent-soft)}
 .warn b{color:var(--accent)}
 
 /* player */
@@ -105,31 +117,31 @@ main{display:grid;grid-template-columns:minmax(300px,1fr) minmax(380px,1.5fr) 30
 .stat .big{font-size:26px;font-weight:700}
 .stat .from{color:var(--faint);text-decoration:line-through}
 .cats{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.cat{display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;cursor:pointer;font-size:13px}
+.cat{display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;cursor:pointer;font-size:14px}
 .cat.on{border-color:var(--text)}
 .cat .dot{width:8px;height:8px;border-radius:50%}
 .cat .n{margin-left:auto;color:var(--dim)}
-.group h4{margin:0 0 8px;font-size:12px;color:var(--dim);font-weight:600;letter-spacing:.3px}
-.param{display:grid;grid-template-columns:1fr 64px;align-items:center;gap:2px 8px;margin-bottom:8px;font-size:13px}
+.group h4{margin:0 0 8px;font-size:14px;color:var(--dim);font-weight:600;letter-spacing:.3px}
+.param{display:grid;grid-template-columns:1fr 64px;align-items:center;gap:2px 8px;margin-bottom:8px;font-size:14px}
 .param input[type=range]{grid-column:1/3;width:100%;accent-color:var(--accent);padding:0}
 .param .v{text-align:right;color:var(--dim)}
-.hint{font-size:12px;color:var(--faint)}
+.hint{font-size:14px;color:var(--faint)}
 .row{display:flex;gap:8px;flex-wrap:wrap}
 
-.scene-row{display:grid;grid-template-columns:52px 1fr auto;gap:8px;align-items:center;padding:4px 8px;border-radius:6px;cursor:pointer;font-size:13px}
+.scene-row{display:grid;grid-template-columns:52px 1fr auto;gap:8px;align-items:center;padding:4px 8px;border-radius:6px;cursor:pointer;font-size:14px}
 .scene-row:hover{background:var(--panel2)}
 .scene-row .lbl{color:var(--accent);font-weight:600}
-.scene-row .bar2{height:6px;border-radius:3px;background:#3b3f4a;overflow:hidden}
+.scene-row .bar2{height:6px;border-radius:3px;background:var(--panel2);overflow:hidden}
 .scene-row .bar2 i{display:block;height:100%;background:var(--accent);opacity:.7}
 .scene-row.long .dur{color:var(--c-retake)}
 /* timeline */
 #tl{border-top:1px solid var(--line);background:var(--panel);display:grid;grid-template-rows:30px 1fr}
-#tlbar{display:flex;align-items:center;gap:10px;padding:0 14px;color:var(--dim);font-size:12px}
+#tlbar{display:flex;align-items:center;gap:10px;padding:0 14px;color:var(--dim);font-size:14px}
 #tlwrap{overflow-x:auto;overflow-y:hidden;position:relative}
 #tlcanvas{display:block;cursor:pointer}
 
 /* overlays */
-.overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:10}
+.overlay{position:fixed;inset:0;background:rgba(14,14,15,.45);display:none;align-items:center;justify-content:center;z-index:10}
 .overlay.show{display:flex}
 .modal{width:min(720px,92vw);max-height:90vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;display:flex;flex-direction:column;gap:14px}
 .modal h2{margin:0;font-size:18px}
@@ -146,24 +158,24 @@ main{display:grid;grid-template-columns:minmax(300px,1fr) minmax(380px,1.5fr) 30
 .pstep.now{color:var(--text)}
 .pstep.ok{color:var(--dim)}
 .pstep .ic{text-align:center}
-.pstep .sub2{grid-column:2/4;font-size:12px;color:var(--dim)}
+.pstep .sub2{grid-column:2/4;font-size:14px;color:var(--dim)}
 @keyframes spin{to{transform:rotate(360deg)}}
 .pstep.now .ic{display:inline-block;animation:spin 1.2s linear infinite}
 #toast{position:fixed;bottom:190px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:10px 16px;border-radius:10px;display:none;z-index:20;max-width:80vw}
-kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--dim)}
+kbd{font-family:var(--mono);font-size:14px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--dim)}
 </style>
 </head>
 <body>
 <div id="app">
   <header>
-    <div class="brand"><b>✂</b> CutZeed <span style="color:var(--dim);font-weight:400">Editor</span></div>
+    <div class="brand"><b>✂</b> CutZeed <span style="color:var(--dim);font-weight:400">โหมดละเอียด</span></div>
     <select id="projSel"></select>
-    <button id="newBtn">+ โปรเจกต์ใหม่</button>
+    <button id="newBtn">＋ คลิปใหม่</button>
     <span id="status"></span>
-    <div class="spacer"></div>
-    <button id="exportTiming" class="ghost" title="ไฟล์เวลาแต่ละหน้า + ซับ .srt + timeline .fcpxml สำหรับ Final Cut Pro / DaVinci Resolve (ไม่ render)">Export เวลา+ซับ+FCPXML</button>
-    <button id="exportAudio" class="ghost" title="Export เป็นไฟล์เสียง .wav">Export เสียง</button>
-    <button id="exportBtn" class="primary">Export</button>
+    <button id="exportTiming" class="ghost" title="ไฟล์เวลาแต่ละหน้า + ซับ .srt + timeline .fcpxml สำหรับ Final Cut Pro / DaVinci Resolve (ไม่ render)">ไฟล์สำหรับแอปตัดต่อ</button>
+    <button id="exportAudio" class="ghost" title="Export เป็นไฟล์เสียง .wav">ไฟล์เสียง</button>
+    <button id="exportBtn" class="primary">⬇ บันทึกคลิป</button>
+    <a href="/" class="ghost" style="color:var(--dim);margin-left:4px">กลับหน้าหลัก</a>
   </header>
 
   <main>
@@ -403,6 +415,7 @@ function showProgress(job){
 }
 
 function setAnalysis(a, ov){
+  CAT.off_script.label = a.has_script ? "ไม่อยู่ในสคริปต์" : "นอกเรื่อง";
   A = a; overrides = {...(ov||{})};
   intervals = computeIntervals();
   const llm = a.llm || {};
@@ -591,7 +604,7 @@ const undecided = () => A.chunks.filter(c => (isUnsure(c) && overrides[c.idx] ==
 function subAskHtml(c){
   const picked = c.sub_src === "user" ? (subText(c) === c.sub_suggest ? "ใช้คำแก้แล้ว" : "ใช้คำที่เลือกแล้ว") : "";
   return `<div class="aitem ${picked ? "done" : ""}">
-    <button class="ghost play" data-aplay="${c.idx}" title="ฟังจากต้นฉบับ" style="padding:0 4px;font-size:11px">▶</button>
+    <button class="ghost play" data-aplay="${c.idx}" title="ฟังจากต้นฉบับ" style="padding:0 4px;font-size:14px">▶</button>
     <span><b>ซับ #${c.idx}</b> ${escapeHtml(c.text)}</span>
     <span class="why2">AI เสนอ (ไม่แน่ใจ): <b style="color:var(--text)">${escapeHtml(c.sub_suggest)}</b></span>
     <span class="acts">${picked
@@ -609,7 +622,7 @@ function renderAsk(){
     const ov = overrides[c.idx];
     const picked = ov === undefined ? "" : ov === "drop" ? "เลือกแล้ว: ตัด" : "เลือกแล้ว: เก็บ";
     return `<div class="aitem ${picked ? "done" : ""}">
-      <button class="ghost play" data-aplay="${c.idx}" title="ฟังจากต้นฉบับ" style="padding:0 4px;font-size:11px">▶</button>
+      <button class="ghost play" data-aplay="${c.idx}" title="ฟังจากต้นฉบับ" style="padding:0 4px;font-size:14px">▶</button>
       <span><b>#${c.idx}</b> ${escapeHtml(subText(c) || c.text || "…")}</span>
       <span class="why2">${escapeHtml(c.reason || "AI ไม่แน่ใจว่าควรตัดไหม")}</span>
       <span class="acts">${picked
@@ -742,20 +755,21 @@ function tick(){
 const cv = $("tlcanvas"), wrap = $("tlwrap");
 let tlBase = null;
 function tlSize(){ const z = +$("zoom").value; const w = Math.max(wrap.clientWidth, 200) * z; const h = wrap.clientHeight; return {w, h}; }
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 function drawTimeline(){
   if (!A) return;
   const {w, h} = tlSize(), dpr = devicePixelRatio || 1;
   cv.width = w*dpr; cv.height = h*dpr; cv.style.width = w+"px"; cv.style.height = h+"px";
   const g = cv.getContext("2d"); g.scale(dpr, dpr);
   const X = t => t / A.duration * w;
-  g.fillStyle = "#121316"; g.fillRect(0,0,w,h);
+  g.fillStyle = css("--tl-bg"); g.fillRect(0,0,w,h);
   // ruler
-  g.fillStyle = "#5a5c63"; g.font = "10px ui-monospace,monospace";
+  g.fillStyle = css("--faint"); g.font = "11px ui-monospace,monospace";
   const step = [1,2,5,10,15,30,60].find(s => X(s) > 70) || 60;
   for (let t=0; t<A.duration; t+=step){ g.fillRect(X(t),0,1,6); g.fillText(fmt(t).replace(/\.\d+$/,""), X(t)+3, 11); }
   const top = 34, mid = top + (h-top-22)/2, amp = (h-top-22)/2;
   // kept intervals background
-  g.fillStyle = "rgba(108,140,255,.10)";
+  g.fillStyle = css("--accent-soft");
   intervals.forEach(([s,e]) => g.fillRect(X(s), top, Math.max(1,X(e)-X(s)), h-top-22));
   // waveform: kept = bright, cut = dim
   if (wave.length){
@@ -763,7 +777,7 @@ function drawTimeline(){
       const t = px / w * A.duration;
       const v = wave[Math.min(wave.length-1, Math.floor(px / w * wave.length))] || 0;
       const kept = intervals.some(([s,e]) => t>=s && t<e);
-      g.fillStyle = kept ? "#8fa6ff" : "#3a3c43";
+      g.fillStyle = kept ? css("--c-keep") : css("--tl-drop");
       const hh = Math.max(1, v*amp); g.fillRect(px, mid-hh, 1, hh*2);
     }
   }
@@ -781,15 +795,15 @@ function drawTimeline(){
   g.font = "600 11px var(--font), sans-serif";
   tm.scenes.forEach(s => {
     const x = X(s.orig);
-    g.fillStyle = "rgba(242,193,78,.55)"; g.fillRect(x, 16, 1, h-16);
+    g.fillStyle = css("--accent"); g.fillRect(x, 16, 1, h-16);
     const label = "หน้า " + s.label, tw = g.measureText(label).width + 10;
-    g.fillStyle = "#f2c14e"; g.fillRect(x, 16, tw, 15);
-    g.fillStyle = "#1a1505"; g.fillText(label, x+5, 27);
+    g.fillStyle = css("--accent"); g.fillRect(x, 16, tw, 15);
+    g.fillStyle = css("--accent-ink"); g.fillText(label, x+5, 27);
   });
   tm.beats.forEach(b => {
     const x = X(b.orig);
-    g.fillStyle = "#f2c14e"; g.beginPath(); g.moveTo(x-4, 33); g.lineTo(x+4, 33); g.lineTo(x, 39); g.fill();
-    g.fillStyle = "rgba(242,193,78,.3)"; g.fillRect(x, 39, 1, h-39);
+    g.fillStyle = css("--accent"); g.beginPath(); g.moveTo(x-4, 33); g.lineTo(x+4, 33); g.lineTo(x, 39); g.fill();
+    g.fillStyle = css("--accent-soft"); g.fillRect(x, 39, 1, h-39);
   });
   tlBase = g.getImageData(0,0,cv.width,cv.height);
   $("tlInfo").textContent = `${intervals.length} ช่วงที่เก็บ`;
@@ -799,7 +813,7 @@ function drawPlayhead(t){
   const g = cv.getContext("2d"), dpr = devicePixelRatio || 1;
   g.setTransform(1,0,0,1,0,0); g.putImageData(tlBase, 0, 0);
   const x = t / A.duration * cv.width;
-  g.fillStyle = "#f2c14e"; g.fillRect(x-dpr, 0, 2*dpr, cv.height);
+  g.fillStyle = css("--accent"); g.fillRect(x-dpr, 0, 2*dpr, cv.height);
   // auto-scroll when zoomed
   if (!player.paused){ const cx = x/dpr; if (cx < wrap.scrollLeft || cx > wrap.scrollLeft + wrap.clientWidth - 40) wrap.scrollLeft = cx - 60; }
 }

@@ -275,17 +275,27 @@ def analysis_for(pid: str, st: dict) -> dict:
 # API
 # ----------------------------------------------------------------------------
 
+def page(name: str) -> str:
+    with open(os.path.join(HERE, name), encoding="utf-8") as f:
+        return f.read()
+
+
 @app.get("/", response_class=HTMLResponse)
 def index():
-    with open(os.path.join(HERE, "index.html"), encoding="utf-8") as f:
-        return f.read()
+    """หน้าหลัก (มือถือ + คอม ไฟล์เดียว จัดหน้าตามความกว้างจอ)"""
+    return page("app.html")
+
+
+@app.get("/advanced", response_class=HTMLResponse)
+def advanced():
+    """โหมดละเอียด: transcript ทั้งหมด, timeline, ปรับค่าการตัด, แก้สคริปต์ (สำหรับคนตัดต่อเป็น/ทดสอบเอนจิน)"""
+    return page("advanced.html")
 
 
 @app.get("/m", response_class=HTMLResponse)
 def mobile():
-    """หน้าแก้ไขแบบมือถือ (จอแนวตั้ง กดด้วยนิ้ว)"""
-    with open(os.path.join(HERE, "mobile.html"), encoding="utf-8") as f:
-        return f.read()
+    """ลิงก์เดิมของหน้ามือถือ → หน้าหลัก"""
+    return page("app.html")
 
 
 @app.get("/core.js")
@@ -594,7 +604,7 @@ def main():
     print(f"CutZeed Editor → {url}   (โปรเจกต์เก็บที่ {DATA})")
     host = "0.0.0.0" if args.lan else "127.0.0.1"
     if args.lan:
-        print(f"เปิดบนโทรศัพท์ (Wi-Fi เดียวกัน): http://{lan_ip()}:{args.port}/m")
+        print(f"เปิดบนโทรศัพท์ (Wi-Fi เดียวกัน): http://{lan_ip()}:{args.port}")
         print("⚠ ใครก็ได้ใน Wi-Fi นี้เปิดได้ (ไม่มีรหัสผ่าน) — อย่าใช้ใน Wi-Fi สาธารณะ")
     if not args.no_browser:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()

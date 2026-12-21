@@ -42,6 +42,8 @@ button:disabled{opacity:.5}
 input,textarea,select{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:14px;
   padding:12px 14px;width:100%;min-height:48px}
 textarea{resize:vertical}
+select{-webkit-appearance:none;appearance:none;height:48px;padding-right:40px;font-weight:500;
+  background:var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2378716C' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 16px center}
 label.lbl{display:block;font-weight:500;margin-bottom:8px}
 .note{color:var(--dim)}
 .meta{font-size:14px;color:var(--meta)}
@@ -68,7 +70,7 @@ video{display:block;width:100%;max-height:40vh;background:#000}
 .seg button.on{background:var(--accent-soft);color:var(--text);font-weight:600}
 
 .wrap{padding:20px 20px calc(150px + var(--safe-b))}
-.sum{margin:0 0 20px}
+.sum{padding:20px 20px 0}
 .sum .big{font-size:34px;font-weight:700;letter-spacing:-.02em}
 .sum .from{color:var(--meta);text-decoration:line-through;margin-left:8px}
 .sum .line{color:var(--dim)}
@@ -136,6 +138,30 @@ footer .quiet{margin-top:4px;min-height:44px}
 #toast a{color:inherit;font-weight:600}
 #toast .sub{opacity:.75}
 #empty{display:none;padding:56px 24px;text-align:center}
+.pline{display:flex;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--line)}
+.pline .lbl2{font-weight:600}
+
+/* จอคอม: 2 ส่วน — ซ้าย ตัวเล่น + สรุป + ปุ่มหลัก (ติดอยู่กับที่) / ขวา แท็บ; กว้างไม่เกิน 1152px อยู่กลางจอ */
+@media (min-width: 960px){
+  .page{max-width:1152px}
+  header .in{padding:14px 40px}
+  header select{max-width:420px}
+  #ed{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:48px;padding:32px 40px 64px;align-items:start}
+  .left{position:sticky;top:96px}
+  .stage{border-radius:20px;overflow:hidden}
+  video{max-height:calc(100vh - 470px);min-height:240px}
+  .ctrl{padding:16px 0;border-bottom:0}
+  .sum{padding:8px 0 0}
+  footer{position:static;background:none}
+  footer .in{padding:24px 0 0;margin:0;text-align:left}
+  .wrap{padding:0}
+  #toast{bottom:32px}
+  .sheet{align-items:center}
+  .sheet .in{border-radius:24px;max-width:600px;padding:32px}
+  #prog{max-width:600px;margin:0 auto;padding:56px 40px}
+  .item .row{justify-content:flex-end}
+  .item .row button{flex:0 0 auto;min-width:132px}
+}
 #empty h2{font-size:24px;margin:12px 0 8px}
 </style>
 </head>
@@ -163,8 +189,9 @@ footer .quiet{margin-top:4px;min-height:44px}
 </div>
 
 <div id="ed" style="display:none">
+ <div class="left">
   <div class="stage">
-    <video id="player" playsinline preload="metadata"></video>
+    <video id="player" playsinline preload="auto"></video>
     <div class="audio-art" id="audioArt">🎙</div>
     <div id="caption"></div>
   </div>
@@ -174,26 +201,29 @@ footer .quiet{margin-top:4px;min-height:44px}
     <div class="seg" role="group" aria-label="ฟังแบบ"><button id="modeCut" class="on">ตัดแล้ว</button><button id="modeOrig">ต้นฉบับ</button></div>
   </div>
 
-  <div class="wrap">
-    <div class="sum">
-      <div><span class="big num" id="sumNew"></span><span class="from num" id="sumOld"></span></div>
-      <div class="line" id="sumLine"></div>
-    </div>
-
-    <nav class="tabs">
-      <button data-tab="ask" class="on">รอคุณเลือก<span class="n" id="nAsk">0</span></button>
-      <button data-tab="cuts">ที่ตัดออก<span class="n" id="nCuts">0</span></button>
-      <button data-tab="subs">ซับ</button>
-    </nav>
-    <section id="tab-ask"></section>
-    <section id="tab-cuts" style="display:none"></section>
-    <section id="tab-subs" style="display:none"></section>
-    <p style="text-align:center;margin-top:32px"><a href="/?desktop" class="meta">เปิดแบบหน้าจอคอม</a></p>
+  <div class="sum">
+    <div><span class="big num" id="sumNew"></span><span class="from num" id="sumOld"></span></div>
+    <div class="line" id="sumLine"></div>
   </div>
   <footer><div class="in">
     <button class="primary" id="cta"></button>
     <button class="quiet" id="ctaAlt" style="display:none"></button>
   </div></footer>
+ </div>
+  <div class="wrap">
+
+    <nav class="tabs">
+      <button data-tab="ask" class="on">รอคุณเลือก<span class="n" id="nAsk">0</span></button>
+      <button data-tab="cuts">ที่ตัดออก<span class="n" id="nCuts">0</span></button>
+      <button data-tab="subs">ซับ</button>
+      <button data-tab="pages" id="tabPages" style="display:none">เวลาแต่ละหน้า</button>
+    </nav>
+    <section id="tab-ask"></section>
+    <section id="tab-cuts" style="display:none"></section>
+    <section id="tab-subs" style="display:none"></section>
+    <section id="tab-pages" style="display:none"></section>
+    <p style="text-align:center;margin-top:32px"><a href="/advanced" class="meta">โหมดละเอียด (สำหรับคนตัดต่อเป็น)</a></p>
+  </div>
 </div>
 </div>
 
@@ -260,7 +290,7 @@ async function openProject(id){
   let res; try { res = await api(`/api/projects/${id}`); } catch (e) { return toast(sorry(e), 0); }
   state = res.state;
   if (player.dataset.pid !== id){
-    player.src = `/api/projects/${id}/media`; player.dataset.pid = id;
+    player.src = `/api/projects/${id}/media#t=0.1`; player.dataset.pid = id;   // #t → โชว์ภาพแรกแทนจอดำ
     player.style.display = state.has_video ? "" : "none";
     $("audioArt").style.display = state.has_video ? "none" : "flex";
   }
@@ -312,6 +342,9 @@ function render(){
   const left = askItems().filter(x => !x.decided).length;
   $("nAsk").textContent = left; $("nAsk").classList.toggle("hot", left > 0);
   $("nCuts").textContent = cutItems().filter(x => !x.restored).length;
+  const scenes = (A.timing || {}).scenes || [];
+  $("tabPages").style.display = scenes.length ? "" : "none";
+  if (!scenes.length && tab === "pages") tab = "ask";
   renderCta(left);
   renderTab();
 }
@@ -335,8 +368,8 @@ const scrollToTabs = () => document.querySelector(".tabs").scrollIntoView({behav
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { tab = b.dataset.tab; renderTab(); });
 function renderTab(){
   document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
-  for (const t of ["ask", "cuts", "subs"]) $("tab-" + t).style.display = t === tab ? "" : "none";
-  ({ask: renderAsk, cuts: renderCuts, subs: renderSubs})[tab]();
+  for (const t of ["ask", "cuts", "subs", "pages"]) $("tab-" + t).style.display = t === tab ? "" : "none";
+  ({ask: renderAsk, cuts: renderCuts, subs: renderSubs, pages: renderPages})[tab]();
 }
 function setOverride(idx, val){
   if (val === undefined) delete ov[idx]; else ov[idx] = val;
@@ -444,6 +477,14 @@ function renderCuts(){
       toast(x.restored ? "ตัดออกเหมือนเดิมแล้ว" : "ดึงกลับมาแล้ว", 4000, {label: "เลิกทำ", run: () => setOverride(x.c.idx, before)});
     }
   };
+}
+
+// ---------------- เวลาแต่ละหน้า (คลิปที่มีสคริปต์ + เลขหน้า) ----------------
+function renderPages(){
+  const sc = (A.timing || {}).scenes || [];
+  $("tab-pages").innerHTML = `<p class="note" style="margin-top:0">เวลาในคลิปที่ตัดแล้ว ใช้วางภาพของแต่ละหน้า</p>` +
+    sc.map(x => `<div class="pline"><span class="lbl2">หน้า ${CZ.esc(x.label)}</span>
+      <span class="num">เริ่ม ${CZ.fmt(x.time)} · ยาว ${x.duration.toFixed(1)} วินาที</span></div>`).join("");
 }
 
 // ---------------- ซับ: ชื่อร้าน + AI แก้ + แตะแก้เอง ----------------
@@ -556,21 +597,29 @@ async function doExport(){
   try {
     clearTimeout(saveT);
     const r = await jpost(`/api/projects/${pid}/export`, {overrides: ov});
-    const vid = r.files.find(f => /\.(mp4|wav)$/.test(f.name)), srt = r.files.find(f => /\.srt$/.test(f.name));
-    toast(`เสร็จแล้ว ✓ <a href="${vid.url}" download>ดาวน์โหลดคลิป</a>${srt ? `<div class="sub"><a href="${srt.url}" download>ไฟล์ซับแยก</a> (สำหรับแอปตัดต่อ)</div>` : ""}`, 0);
+    const f = re => r.files.find(x => re.test(x.name));
+    const vid = f(/\.(mp4|wav)$/), extra = [[f(/\.srt$/), "ไฟล์ซับแยก"], [f(/\.fcpxml$/), "ไฟล์สำหรับ Final Cut / DaVinci"]]
+      .filter(([x]) => x).map(([x, label]) => `<a href="${x.url}" download>${label}</a>`).join(" · ");
+    toast(`เสร็จแล้ว ✓ <a href="${vid.url}" download>ดาวน์โหลดคลิป</a>${extra ? `<div class="sub">${extra}</div>` : ""}`, 0);
   } catch (e) { toast(sorry(e), 0); }
   finally { busy = false; render(); }
 }
 
 // ---------------- คลิปใหม่ (อัปโหลดพร้อมแถบ %) ----------------
 let newFile = null;
-function openNew(){ newFile = null; $("pick").classList.remove("has"); $("pickTxt").textContent = "🎞 แตะเพื่อเลือกคลิปจากเครื่อง";
+const PICK_TXT = matchMedia("(pointer: fine)").matches ? "🎞 คลิกเพื่อเลือกคลิป หรือลากไฟล์มาวางตรงนี้" : "🎞 แตะเพื่อเลือกคลิปจากเครื่อง";
+function openNew(){ newFile = null; $("pick").classList.remove("has"); $("pickTxt").textContent = PICK_TXT;
   $("createBtn").disabled = true; $("upWrap").style.display = "none"; $("newSheet").classList.add("show"); }
 function closeNew(){ $("newSheet").classList.remove("show"); }
 $("newBtn").onclick = openNew;
 $("cancelNew").onclick = closeNew;
-$("fileIn").onchange = e => { const f = e.target.files[0]; if (!f) return; newFile = f; $("pick").classList.add("has");
-  $("pickTxt").textContent = `🎞 ${f.name} · ${(f.size / 1e6).toFixed(0)} MB`; $("createBtn").disabled = false; };
+function pickFile(f){ if (!f) return; newFile = f; $("pick").classList.add("has");
+  $("pickTxt").textContent = `🎞 ${f.name} · ${(f.size / 1e6).toFixed(0)} MB`; $("createBtn").disabled = false; }
+$("fileIn").onchange = e => pickFile(e.target.files[0]);
+// จอคอม: ลากไฟล์มาวางได้
+$("pick").ondragover = e => { e.preventDefault(); $("pick").classList.add("has"); };
+$("pick").ondragleave = () => newFile || $("pick").classList.remove("has");
+$("pick").ondrop = e => { e.preventDefault(); pickFile(e.dataTransfer.files[0]); };
 $("createBtn").onclick = () => {
   if (!newFile) return;
   const fd = new FormData(); fd.append("media", newFile); fd.append("script", $("scriptNew").value); fd.append("context", $("ctxNew").value);

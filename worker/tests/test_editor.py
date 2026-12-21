@@ -226,11 +226,13 @@ def test_unsure_subtitle_fix_is_a_suggestion(noscript, monkeypatch):
 
 def test_mobile_page_and_core_js_served(project):
     c = TestClient(s.app)
-    r = c.get("/m")
-    assert r.status_code == 200 and "รอคุณเลือก" in r.text and "/core.js" in r.text
+    for url in ("/", "/m"):                                  # หน้าหลักไฟล์เดียว (มือถือ + คอม), /m = ลิงก์เดิม
+        r = c.get(url)
+        assert r.status_code == 200 and "รอคุณเลือก" in r.text and "/core.js" in r.text
     js = c.get("/core.js")
     assert js.status_code == 200 and "intervals(" in js.text
-    assert 'location.replace("/m")' in c.get("/").text        # จอเล็กเปิดหน้าคอม → ไปหน้ามือถือ
+    adv = c.get("/advanced")                                 # โหมดละเอียด (หน้าเดิม)
+    assert adv.status_code == 200 and "tlcanvas" in adv.text
 
 
 def test_create_project_keeps_context(tmp_path, monkeypatch):

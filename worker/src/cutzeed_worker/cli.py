@@ -12,7 +12,7 @@ from dotenv import find_dotenv, load_dotenv
 from .asr import Transcriber
 from .audio import has_video
 from .llm import DEFAULT_MODEL, LLMError, decide_takes, fix_subtitles, friendly_error
-from .llm_fix import accept_fixes
+from .llm_fix import split_fixes
 from .pipeline import (Params, analyze, get_chunks, report_text, write_fcpxml,
                        write_timing_files)
 from .render import render
@@ -31,8 +31,13 @@ def llm_decisions(chunks, cache_path: str, model: str | None):
 def llm_fixes(chunks, context: str, cache_path: str, model: str | None) -> dict[int, str]:
     """ให้ AI แก้คำผิดในซับ; ใช้ไม่ได้ → {} (ใช้ข้อความจากการถอดเสียงตามเดิม)"""
     try:
-        fixes = accept_fixes(chunks, fix_subtitles(chunks, context, cache_path, model), context)
+        fixes, unsure = split_fixes(chunks, fix_subtitles(chunks, context, cache_path, model), context)
         print(f"[AI] แก้ซับ {len(fixes)} ท่อน")
+        if unsure:
+            by = {c.idx: c for c in chunks}
+            print(f"[AI] ไม่ชัวร์ {len(unsure)} ท่อน → ใช้คำเดิมไว้ก่อน (เลือกใช้ได้ใน editor หรือใส่บริบทเพิ่ม):")
+            for i, t in sorted(unsure.items()):
+                print(f"   #{i:03d} {by[i].text.strip()}\n        → {t}")
         return fixes
     except (LLMError, anthropic.AnthropicError) as e:
         print(f"⚠ {friendly_error(e)}")

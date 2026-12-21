@@ -205,3 +205,20 @@ def test_ai_status_while_running(noscript, monkeypatch):
     assert (seen[0]["stage"], seen[0]["total"]) == ("thinking", 20)
     assert (seen[1]["stage"], seen[1]["done"], seen[1]["kind"]) == ("writing", 7, "takes")
     assert c.get(f"/api/projects/{PID}/ai").json() == {"running": False}   # จบแล้วล้าง
+
+
+def test_unsure_subtitle_fix_is_a_suggestion(noscript, monkeypatch):
+    from test_llm_fix import FakeFixClient
+    fake = FakeFixClient([{"idx": 10, "text": "เปลี่ยนเป็นชื่ออื่นที่เดาเอา ครับ", "sure": False},
+                          {"idx": 3, "sure": False, "text": "เลื่อนฟีดอยู่ดีๆ ก็เจอโพสต์นี้ครับ บอกว่าเวที "
+                           "Tomorrowland ที่พัทยาเนี่ย ก็ปราสาทบายนแล้วคอมเมนต์ก็บอกว่า ช่วยให้เครดิตเจ้าของเดิมด้วย"}])
+    real = s.fix_subtitles
+    monkeypatch.setattr(s, "fix_subtitles", lambda chunks, ctx, path, progress=None:
+                        real(chunks, ctx, path, client=fake, log=lambda m: None))
+    c = TestClient(s.app)
+    a = c.post(f"/api/projects/{PID}/llm_fix", json={"context": ""}).json()["analysis"]
+    ch3 = a["chunks"][3]
+    assert ch3["sub_suggest"] and ch3["text_fixed"] is None      # ยังใช้คำเดิม รอผู้ใช้เลือก
+    assert a["llm"]["n_suggest"] >= 1
+    r = c.put(f"/api/projects/{PID}/subtitle", json={"idx": 3, "text": ch3["sub_suggest"]}).json()
+    assert r["chunk"]["sub_src"] == "user" and r["chunk"]["text_fixed"] == ch3["sub_suggest"]

@@ -595,11 +595,24 @@ function setOverride(idx, val){
 
 // ---------- รอคุณเลือก: จุดที่ระบบไม่ชัวร์ (เก็บไว้ก่อน จนกว่าผู้ใช้เลือก) ----------
 const isUnsure = c => c.sure === false;
-const undecided = () => A.chunks.filter(c => isUnsure(c) && overrides[c.idx] === undefined);
+const subAsk = c => !!c.sub_suggest && isKept(c);                 // คำแก้ซับที่ AI ไม่ชัวร์
+const undecided = () => A.chunks.filter(c => (isUnsure(c) && overrides[c.idx] === undefined)
+                                          || (subAsk(c) && c.sub_src !== "user"));
+function subAskHtml(c){
+  const picked = c.sub_src === "user" ? (subText(c) === c.sub_suggest ? "ใช้คำแก้แล้ว" : "ใช้คำที่เลือกแล้ว") : "";
+  return `<div class="aitem ${picked ? "done" : ""}">
+    <button class="ghost play" data-aplay="${c.idx}" title="ฟังจากต้นฉบับ" style="padding:0 4px;font-size:11px">▶</button>
+    <span><b>ซับ #${c.idx}</b> ${escapeHtml(c.text)}</span>
+    <span class="why2">AI เสนอ (ไม่แน่ใจ): <b style="color:var(--text)">${escapeHtml(c.sub_suggest)}</b></span>
+    <span class="acts">${picked
+      ? `<span class="hint">${picked}</span><button class="ghost" data-sub="${c.idx}" data-v="reset">เปลี่ยน</button>`
+      : `<button data-sub="${c.idx}" data-v="ai">ใช้คำแก้</button><button data-sub="${c.idx}" data-v="orig">ใช้คำเดิม</button>`}</span>
+  </div>`;
+}
 function renderAsk(){
-  const items = A.chunks.filter(isUnsure);
-  $("askGroup").style.display = items.length ? "" : "none";
-  if (!items.length) return;
+  const items = A.chunks.filter(isUnsure), subs = A.has_script ? [] : A.chunks.filter(subAsk);
+  $("askGroup").style.display = items.length + subs.length ? "" : "none";
+  if (!items.length && !subs.length) return;
   const left = undecided().length;
   $("askTitle").textContent = left ? `รอคุณเลือก (${left} จุด)` : `รอคุณเลือก — เลือกครบแล้ว ✓`;
   $("askList").innerHTML = items.map(c => {
@@ -613,11 +626,14 @@ function renderAsk(){
         ? `<span class="hint">${picked}</span><button class="ghost" data-aset="${c.idx}" data-v="">เปลี่ยน</button>`
         : `<button data-aset="${c.idx}" data-v="drop">✂ ตัด</button><button data-aset="${c.idx}" data-v="keep">เก็บ</button>`}</span>
     </div>`;
-  }).join("");
+  }).join("") + subs.map(subAskHtml).join("");
   $("askList").onclick = e => {
-    const p = e.target.closest("[data-aplay]"), b = e.target.closest("[data-aset]");
+    const p = e.target.closest("[data-aplay]"), b = e.target.closest("[data-aset]"), sb = e.target.closest("[data-sub]");
     if (p) { const c = A.chunks.find(x => x.idx === +p.dataset.aplay); seek(c.start, true, true); }
     if (b) setOverride(+b.dataset.aset, b.dataset.v || undefined);
+    if (sb) { const c = A.chunks.find(x => x.idx === +sb.dataset.sub);
+      editingIdx = c.idx;   // saveSub ใช้ท่อนที่กำลังแก้
+      saveSub({ai: c.sub_suggest, orig: c.text, reset: null}[sb.dataset.v]); }
   };
 }
 async function confirmUndecided(){

@@ -33,7 +33,7 @@ from ..audio import has_video, waveform_peaks
 from ..chunk import Chunk
 from ..llm import (LLMError, cached_decisions, cached_fixes, decide_takes, fix_subtitles,
                    friendly_error, model_name)
-from ..llm_fix import accept_fixes, subtitle_texts
+from ..llm_fix import split_fixes, subtitle_texts
 from ..pipeline import Params, analyze, get_chunks, write_fcpxml, write_timing_files
 from ..render import render
 
@@ -251,12 +251,12 @@ def analysis_for(pid: str, st: dict) -> dict:
     if not loaded:
         raise HTTPException(409, "ยังถอดเสียงไม่เสร็จ")
     chunks, duration = loaded
-    decisions, ai, subs, fixes = None, {}, {}, None
+    decisions, ai, suggest, subs, fixes = None, {}, {}, {}, None
     context = st.get("context") or ""
     if not (st["script"] or "").strip():
         decisions = cached_decisions(chunks, llm_path(pid))
         fixes = cached_fixes(chunks, context, fix_path(pid))
-        ai = accept_fixes(chunks, fixes or [], context)
+        ai, suggest = split_fixes(chunks, fixes or [], context)   # ชัวร์ใช้เลย / ไม่ชัวร์ให้ผู้ใช้เลือก
         subs = subtitle_texts(chunks, ai, st.get("sub_edits"))
     res = analyze(chunks, duration, st["script"], params_of(st), st.get("overrides") or {},
                   decisions=decisions, subtitle_text=subs)
@@ -264,8 +264,10 @@ def analysis_for(pid: str, st: dict) -> dict:
     for c in res["chunks"]:            # ซับท่อนนี้มาจากไหน: แก้เอง / AI / ถอดเสียง
         c["sub_src"] = ("user" if str(c["idx"]) in edits and c["text_fixed"] is not None
                         else "ai" if c["idx"] in ai else None)
+        c["sub_suggest"] = suggest.get(c["idx"])      # คำแก้ที่ AI ไม่ชัวร์ (ยังใช้คำเดิมจนกว่าผู้ใช้เลือก)
     res["llm"] = {"model": model_name(), "used": decisions is not None,
-                  "fixed": fixes is not None, "n_fixed": len(ai), "context": context}
+                  "fixed": fixes is not None, "n_fixed": len(ai), "n_suggest": len(suggest),
+                  "context": context}
     return res
 
 

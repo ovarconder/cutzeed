@@ -105,3 +105,17 @@ def test_subtitle_texts_manual_wins():
     out = subtitle_texts(chunks, {0: "AI0", 1: "AI1", 9: "ไม่มี"},
                          {"1": " แก้ \n เอง ", "2": "", "7": "ไม่มี", "x": "ขยะ"})
     assert out == {0: "AI0", 1: "แก้ เอง", 2: ""}
+
+
+def test_split_fixes_sure_vs_unsure():
+    """คลิปจริง (ร้านอาหาร): ไม่มีบริบท AI เปลี่ยนชื่อถนนเอง → ต้องเป็นตัวเลือก ไม่ใช่แก้เลย"""
+    from cutzeed_worker.llm_fix import split_fixes
+    chunks = [ch(0, "ใบกระเภาชั้นดี"), ch(1, "ก็มาทางสุขสวัสด์นะครับ"),
+              ch(2, "ช่วงนี้เรามีโปมันช่วงนี้เรามีโปรโมชั่นนะครับ")]
+    fixes = [{"idx": 0, "text": "ใบกะเพราชั้นดี", "sure": True},
+             {"idx": 1, "text": "ก็มาทางสุขุมวิทนะครับ", "sure": False},     # AI บอกเองว่าเดา
+             {"idx": 2, "text": "ช่วงนี้เรามีโปรโมชั่นนะครับ", "sure": True}]  # ตัดคำออกเยอะ → ไม่ชัวร์
+    sure, unsure = split_fixes(chunks, fixes)
+    assert sure == {0: "ใบกะเพราชั้นดี"}
+    assert set(unsure) == {1, 2}
+    assert split_fixes(chunks, [{"idx": 0, "text": "ใบกะเพราชั้นดี"}])[0] == {0: "ใบกะเพราชั้นดี"}  # คำตอบเก่าไม่มี sure

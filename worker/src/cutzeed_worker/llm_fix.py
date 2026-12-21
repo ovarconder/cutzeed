@@ -100,12 +100,40 @@ def accept_fixes(chunks: list[Chunk], fixes: list, context: str = "") -> dict[in
     return split_fixes(chunks, fixes, context)[0]
 
 
+WORD_MIN_LEN = 2     # คำที่ให้แก้ทั้งคลิปต้องยาวอย่างน้อยเท่านี้ (กันแทนที่ตัวอักษรเดี่ยวทั้งคลิป)
+
+
+def clean_words(words) -> list[dict]:
+    """รายการคำที่ผู้ใช้สั่งแก้ทั้งคลิป [{from, to}] → กรองของเสีย/ซ้ำ (คำหลังสุดชนะ)"""
+    out: dict[str, str] = {}
+    for w in words if isinstance(words, list) else []:
+        if not isinstance(w, dict):
+            continue
+        a, b = " ".join(str(w.get("from") or "").split()), " ".join(str(w.get("to") or "").split())
+        if len(a) >= WORD_MIN_LEN and a != b:
+            out.pop(a, None)
+            out[a] = b
+    return [{"from": a, "to": b} for a, b in out.items()]
+
+
+def apply_words(text: str, words: list[dict]) -> str:
+    """แทนคำที่ถอดเสียงผิดด้วยคำที่ถูก (ภาษาไทยไม่มีเว้นวรรค → แทนแบบข้อความตรงตัว; คำยาวก่อน กันแทนซ้อน)"""
+    for w in sorted(words, key=lambda w: -len(w["from"])):
+        text = text.replace(w["from"], w["to"])
+    return text
+
+
 def subtitle_texts(chunks: list[Chunk], ai: dict[int, str],
-                   manual: dict[str, str] | None) -> dict[int, str]:
-    """ข้อความซับที่ใช้จริง: ผลของ AI แล้วทับด้วยที่ผู้ใช้แก้เอง (แก้เองชนะเสมอ)
+                   manual: dict[str, str] | None, words: list[dict] | None = None) -> dict[int, str]:
+    """ข้อความซับที่ใช้จริง: ข้อความถอดเสียง/ที่ AI แก้ → แก้คำผิดทั้งคลิป (words) → ทับด้วยที่ผู้ใช้แก้เอง (ชนะเสมอ)
     manual: {"<idx>": ข้อความ} จาก state (key เป็น string เพราะเก็บเป็น JSON); "" = ไม่แสดงซับท่อนนี้"""
     valid = {c.idx for c in chunks}
     out = {i: t for i, t in ai.items() if i in valid}
+    for c in chunks if words else []:
+        base = out.get(c.idx, c.text)
+        fixed = apply_words(base, words)
+        if fixed != base:
+            out[c.idx] = fixed
     for k, t in (manual or {}).items():
         if str(k).isdigit() and int(k) in valid and isinstance(t, str):
             out[int(k)] = " ".join(t.split())

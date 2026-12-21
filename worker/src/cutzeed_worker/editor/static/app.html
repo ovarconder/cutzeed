@@ -138,6 +138,9 @@ footer .quiet{margin-top:4px;min-height:44px}
 #toast a{color:inherit;font-weight:600}
 #toast .sub{opacity:.75}
 #empty{display:none;padding:56px 24px;text-align:center}
+.wlist .w{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.wlist .w b{font-weight:600}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .pline{display:flex;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--line)}
 .pline .lbl2{font-weight:600}
 
@@ -250,7 +253,7 @@ footer .quiet{margin-top:4px;min-height:44px}
 const $ = id => document.getElementById(id);
 const player = $("player");
 let pid = null, state = null, A = null, ov = {}, intervals = [], preview = true, tab = "ask";
-let askPos = 0, pollT = null, saveT = null, rangeEnd = null, editingIdx = -1, busy = false;
+let askEdit = false, askPos = 0, pollT = null, saveT = null, rangeEnd = null, editingIdx = -1, busy = false;
 
 const api = async (url, opt) => {
   const r = await fetch(url, opt);
@@ -411,21 +414,37 @@ function renderAsk(){
     : (x.decided ? (subText(c) === c.sub_suggest ? "คุณเลือก: ใช้คำที่แก้" : "คุณเลือก: ใช้คำเดิม") : "");
   box.innerHTML = `<div class="surface card">
     <div class="k"><span>จุดที่ ${askPos + 1} จาก ${items.length}</span><span>${picked}</span></div>
-    ${x.kind === "take"
+    ${x.kind === "take" && askEdit
+      ? `<label class="lbl" for="askIn" style="margin-top:12px">ข้อความที่ถูก</label><input id="askIn" value="${CZ.esc(subText(c) || "")}">
+         <div class="why" style="margin-top:6px">${CZ.esc(c.reason || "")}</div>`
+      : x.kind === "take"
       ? `<div class="q">“${CZ.esc(subText(c) || c.text || "…")}”</div><div class="why">${CZ.esc(c.reason || "ระบบไม่แน่ใจว่าควรตัดช่วงนี้ไหม")}</div>`
       : `<div class="q">“${CZ.esc(c.text)}”</div><div class="why">ซับช่วงนี้อาจสะกดผิด AI เสนอให้แก้เป็น</div><div class="sugg">“${CZ.esc(c.sub_suggest)}”</div>`}
     <button class="listen" id="aListen">▶ ฟังช่วงนี้</button>
-    <div class="acts">${x.kind === "take"
+    <div class="acts" ${askEdit ? 'style="grid-template-columns:auto 1fr"' : ""}>${x.kind === "take" && askEdit
+      ? `<button data-a="cancelEdit">ยกเลิก</button><button data-a="editKeep">บันทึกแล้วเก็บไว้</button>`
+      : x.kind === "take"
       ? `<button class="cut" data-a="drop">✂ ตัดออก</button><button data-a="keep">เก็บไว้</button>`
       : `<button data-a="ai">ใช้คำที่แก้</button><button data-a="orig">ใช้คำเดิม</button>`}</div>
+    ${x.kind === "take" && !askEdit ? `<button class="quiet" id="aEdit" style="width:100%;margin-top:8px">ข้อความผิด? แก้คำแล้วเก็บไว้</button>` : ""}
     <div class="pager"><button class="quiet" id="aPrev" ${askPos ? "" : "disabled"}>‹ ก่อนหน้า</button>
       <button class="quiet" id="aNext">${askPos < items.length - 1 ? "ข้ามไปก่อน ›" : "จบ ›"}</button></div>
   </div>`;
   $("aListen").onclick = () => playRange(c.start, c.end);
-  $("aPrev").onclick = () => { askPos--; renderAsk(); };
-  $("aNext").onclick = () => { askPos++; renderAsk(); };
+  $("aPrev").onclick = () => { askEdit = false; askPos--; renderAsk(); };
+  $("aNext").onclick = () => { askEdit = false; askPos++; renderAsk(); };
+  if ($("aEdit")) $("aEdit").onclick = () => { askEdit = true; renderAsk(); $("askIn").focus(); };
   box.querySelectorAll("[data-a]").forEach(b => b.onclick = async () => {
     const a = b.dataset.a, back = askPos;
+    if (a === "cancelEdit") { askEdit = false; return renderAsk(); }
+    if (a === "editKeep") {                                  // แก้ข้อความ + เก็บไว้ ในขั้นเดียว
+      const before = subText(c), after = $("askIn").value;
+      askEdit = false;
+      if (after.trim() !== (before || "").trim()) await saveSub(c.idx, after);
+      setOverride(c.idx, "keep");
+      offerAllWord(before, after, c.idx, "แก้ข้อความและเก็บช่วงนี้ไว้แล้ว");
+      askPos++; return renderAsk();
+    }
     if (x.kind === "take"){
       const before = ov[c.idx];
       setOverride(c.idx, a);
@@ -487,13 +506,62 @@ function renderPages(){
       <span class="num">เริ่ม ${CZ.fmt(x.time)} · ยาว ${x.duration.toFixed(1)} วินาที</span></div>`).join("");
 }
 
+// ---------------- แก้คำผิดทั้งคลิป (จำไว้ใช้กับทุกคลิป) ----------------
+const shown = c => (c.sub_text ?? c.text_fixed ?? c.text) || "";
+const countWord = (w, skip = -1) => w ? A.chunks.filter(c => c.idx !== skip && shown(c).includes(w)).length : 0;
+// แก้บรรทัดเดียว → หาคำที่เปลี่ยน (ขยายถึงขอบคำไทยด้วย Intl.Segmenter) เพื่อเสนอ "แก้ทุกจุด"
+function changedWord(a, b){
+  a = a || ""; b = b || "";
+  let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  let j = 0; while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+  // ส่วนที่ต่างคือ a[st, a.length-tail) ↔ b[st, b.length-tail) — ขยายให้ครบคำ โดยตัดคำทั้งข้อความผิด (a) และข้อความถูก (b)
+  // (คำที่สะกดผิดตัวตัดคำมักไม่รู้จัก → ใช้ขอบคำจากข้อความที่ถูกช่วย)
+  let st = i, tail = j;
+  if (window.Intl && Intl.Segmenter){
+    const seg = new Intl.Segmenter("th", {granularity: "word"});
+    for (const t of [a, b]){
+      const en = t.length - tail;
+      for (const x of seg.segment(t)){
+        const xs = x.index, xe = x.index + x.segment.length;
+        if (xs < st && xe > st) st = xs;
+        if (xs < en && xe > en) tail = Math.min(tail, t.length - xe);
+      }
+    }
+  }
+  const from = a.slice(st, a.length - tail).trim(), to = b.slice(st, b.length - tail).trim();
+  if (from.length < 2 || from === to || from.split(/\s+/).length > 3) return null;
+  return {from, to};
+}
+async function addWord(from, to){
+  try {
+    await jpost("/api/words", {from, to});
+    await reload();
+    toast(`แก้ “${CZ.esc(from)}” เป็น “${CZ.esc(to)}” ทุกจุดแล้ว<div class="sub">จำไว้ใช้กับคลิปถัดไปด้วย</div>`, 5000,
+          {label: "เลิกทำ", run: () => removeWord(from, true)});
+  } catch (e) { toast(CZ.esc(e.message), 0); }
+}
+async function removeWord(from, quiet){
+  try { await jpost("/api/words/remove", {from, to: ""}); await reload(); if (!quiet) toast(`เลิกแก้ “${CZ.esc(from)}” แล้ว`); }
+  catch (e) { toast(sorry(e), 0); }
+}
+async function reload(){
+  const r = await api(`/api/projects/${pid}`);
+  if (r.analysis) { A = r.analysis; intervals = CZ.intervals(A.chunks, ov, state.params.max_pause); render(); }
+}
+// หลังแก้ซับบรรทัดเดียว: คำเดียวกันมีที่อื่นอีก → เสนอแก้ทุกจุด (กดเดียว)
+function offerAllWord(before, after, idx, msg){
+  const w = changedWord(before, after), n = w ? countWord(w.from, idx) : 0;
+  toast(msg + (n ? `<div class="sub">คำว่า “${CZ.esc(w.from)}” ยังมีอีก ${n} จุด — เปลี่ยนเป็น “${CZ.esc(w.to)}” ทุกจุดไหม?</div>` : ""), n ? 8000 : 3500,
+        n ? {label: `แก้ทุกจุด`, run: () => addWord(w.from, w.to)} : null);
+}
+
 // ---------------- ซับ: ชื่อร้าน + AI แก้ + แตะแก้เอง ----------------
 function renderSubs(){
   const box = $("tab-subs");
   if (A.has_script){ box.innerHTML = `<div class="calm">ซับใช้ข้อความจากสคริปต์ สะกดถูกอยู่แล้ว</div>`; return; }
   const llm = A.llm || {};
   const rows = A.chunks.filter(isKept).map(c => {
-    const st = subText(c), src = {user: "· แก้เอง", ai: "· AI แก้"}[c.sub_src] || "";
+    const st = subText(c), src = {user: "· แก้เอง", ai: "· AI แก้", word: "· แก้คำ"}[c.sub_src] || "";
     if (c.idx === editingIdx) return `<div class="sline"><div class="t num">${CZ.fmt(c.start)}</div>
       <label class="lbl" for="subIn" style="margin:6px 0">แก้ข้อความซับ</label>
       <input id="subIn" value="${CZ.esc(st)}">
@@ -507,21 +575,48 @@ function renderSubs(){
       <textarea id="ctxIn" rows="2" placeholder="เช่น ร้านกะเพรานายหมู ถนนสุขสวัสดิ์">${CZ.esc(llm.context || "")}</textarea>
       <button id="fixBtn" style="width:100%;margin-top:12px">✨ ให้ AI แก้คำที่สะกดผิด</button>
       <div class="note" style="margin-top:10px">${llm.fixed ? `AI แก้ไปแล้ว ${llm.n_fixed} จุด${llm.n_suggest ? ` · มี ${llm.n_suggest} จุดที่ไม่แน่ใจ อยู่ในแท็บ "รอคุณเลือก"` : ""}` : "AI จะแก้ชื่อร้าน/เมนูที่ระบบฟังผิด ตามที่คุณพิมพ์ไว้"}</div>
-    </div><p class="note">แตะบรรทัดไหนก็แก้ซับเองได้</p>${rows}`;
+    </div>
+    <div class="surface" style="margin-bottom:12px">
+      <h3 style="margin:0 0 4px;font-size:17px">แก้คำผิดทั้งคลิป</h3>
+      <div class="note" style="margin-bottom:12px">เช่น ระบบเขียน “กระเภา” แต่ที่ถูกคือ “กะเพรา” แก้ครั้งเดียว ได้ทุกจุด และจำไว้ใช้กับคลิปถัดไป</div>
+      <div class="grid2">
+        <div><label class="lbl" for="wFrom">คำที่เขียนผิด</label><input id="wFrom" placeholder="เช่น กระเภา"></div>
+        <div><label class="lbl" for="wTo">คำที่ถูก</label><input id="wTo" placeholder="เช่น กะเพรา"></div>
+      </div>
+      <div class="note" id="wCount" style="margin:8px 0 0;min-height:1.6em"></div>
+      <button id="wAdd" style="width:100%;margin-top:8px" disabled>แก้ทุกจุด</button>
+      ${(A.words || []).length ? `<div class="wlist" style="margin-top:14px"><div class="meta" style="margin-bottom:4px">คำที่แก้ไว้ (ใช้กับทุกคลิป)</div>` +
+        A.words.map(w => `<div class="w"><span>${CZ.esc(w.from)} → <b>${CZ.esc(w.to) || "(ลบออก)"}</b>
+          <span class="meta">${w.n ? ` · คลิปนี้ ${w.n} จุด` : ""}</span></span>
+          <button data-wdel="${CZ.esc(w.from)}">เลิกแก้</button></div>`).join("") + `</div>` : ""}
+    </div>
+    <p class="note">แตะบรรทัดไหนก็แก้ซับเองได้</p>${rows}`;
   $("fixBtn").onclick = fixSubs;
+  const wUpd = () => { const f = $("wFrom").value.trim(), n = countWord(f);
+    $("wCount").textContent = f.length >= 2 ? (n ? `พบในคลิปนี้ ${n} จุด` : "ยังไม่พบคำนี้ในคลิปนี้ (บันทึกไว้ใช้กับคลิปถัดไปได้)") : "";
+    $("wAdd").disabled = f.length < 2 || !$("wTo").value.trim();
+    $("wAdd").textContent = n ? `แก้ทุกจุด (${n})` : "บันทึกคำนี้"; };
+  $("wFrom").oninput = wUpd; $("wTo").oninput = wUpd;
+  $("wAdd").onclick = () => addWord($("wFrom").value.trim(), $("wTo").value.trim());
   box.onclick = async e => {
-    if (e.target.closest("[data-save]")) return saveSub(editingIdx, $("subIn").value, true);
+    const wd = e.target.closest("[data-wdel]");
+    if (wd) return removeWord(wd.dataset.wdel);
+    if (e.target.closest("[data-save]")) {
+      const c = A.chunks.find(x => x.idx === editingIdx), before = subText(c), after = $("subIn").value;
+      await saveSub(editingIdx, after, true, true);
+      return offerAllWord(before, after, c.idx, "บันทึกซับแล้ว");
+    }
     if (e.target.closest("[data-cancel]")) { editingIdx = -1; return renderSubs(); }
     if (e.target.closest("[data-reset]")) return saveSub(editingIdx, null, true);
     const row = e.target.closest("[data-ed]");
     if (row && editingIdx === -1) { editingIdx = +row.dataset.ed; renderSubs(); $("subIn").focus(); }
   };
 }
-async function saveSub(idx, text, fromEditor){
+async function saveSub(idx, text, fromEditor, quiet){
   try {
     const r = await jpost(`/api/projects/${pid}/subtitle`, {idx, text}, "PUT");
     A.chunks[A.chunks.findIndex(c => c.idx === idx)] = r.chunk; A.timing = r.timing;
-    if (fromEditor) { editingIdx = -1; toast("บันทึกซับแล้ว"); }
+    if (fromEditor) { editingIdx = -1; if (!quiet) toast("บันทึกซับแล้ว"); }
     render();
   } catch (e) { toast(sorry(e), 0); }
 }

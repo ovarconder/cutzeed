@@ -119,3 +119,17 @@ def test_split_fixes_sure_vs_unsure():
     assert sure == {0: "ใบกะเพราชั้นดี"}
     assert set(unsure) == {1, 2}
     assert split_fixes(chunks, [{"idx": 0, "text": "ใบกะเพราชั้นดี"}])[0] == {0: "ใบกะเพราชั้นดี"}  # คำตอบเก่าไม่มี sure
+
+
+def test_word_fixes_whole_clip():
+    """คลิปจริง: "กระเภา" (ถอดเสียงผิด) หลายจุด → แก้ครั้งเดียวเป็น "กะเพรา" ทุกจุด; แก้เองรายบรรทัดยังชนะ"""
+    from cutzeed_worker.llm_fix import apply_words, clean_words, subtitle_texts
+    words = clean_words([{"from": " กระเภา ", "to": "กะเพรา"}, {"from": "ก", "to": "x"},      # สั้นไป → ไม่รับ
+                         {"from": "รุชาต", "to": "รสชาติ"}, {"from": "เดิม", "to": "เดิม"}, "ขยะ"])
+    assert words == [{"from": "กระเภา", "to": "กะเพรา"}, {"from": "รุชาต", "to": "รสชาติ"}]
+    assert apply_words("ใบกระเภาชั้นดี กระเภาแดง", words) == "ใบกะเพราชั้นดี กะเพราแดง"
+    chunks = [ch(0, "ร้านกระเภาในหมู"), ch(1, "รุชาต"), ch(2, "ไม่มีคำผิด"), ch(3, "กระเภาแดง")]
+    out = subtitle_texts(chunks, {0: "ร้านกระเภานายหมู"}, {"3": "แก้เองทั้งบรรทัด"}, words)
+    assert out == {0: "ร้านกะเพรานายหมู", 1: "รสชาติ", 3: "แก้เองทั้งบรรทัด"}
+    # คำยาวแทนก่อน: "กระเภาแดง" → "กะเพราแดงพิเศษ" ไม่ถูก "กระเภา" แย่งแทนก่อน
+    assert apply_words("กระเภาแดง", clean_words(words + [{"from": "กระเภาแดง", "to": "กะเพราแดงพิเศษ"}])) == "กะเพราแดงพิเศษ"

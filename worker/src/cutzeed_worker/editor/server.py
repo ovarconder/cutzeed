@@ -26,14 +26,14 @@ import anthropic
 from dotenv import find_dotenv, load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..asr import Transcriber
 from ..audio import has_video, waveform_peaks
 from ..chunk import Chunk
 from ..llm import (LLMError, cached_decisions, cached_fixes, decide_takes, fix_subtitles,
                    friendly_error, model_name)
-from ..llm_fix import split_fixes, subtitle_texts
+from ..llm_fix import clean_words, split_fixes, subtitle_texts
 from ..pipeline import Params, analyze, get_chunks, write_fcpxml, write_timing_files
 from ..render import render
 
@@ -240,6 +240,27 @@ def llm_path(pid: str) -> str:
     return os.path.join(pdir(pid), "llm.json")
 
 
+def words_path() -> str:
+    return os.path.join(DATA, "words.json")
+
+
+def load_words() -> list[dict]:
+    """คำที่ผู้ใช้สั่งแก้ทั้งคลิป [{from, to}] — ใช้กับทุกคลิป (ร้านเดิมพูดชื่อเมนูเดิมซ้ำทุกคลิป)"""
+    try:
+        with open(words_path(), encoding="utf-8") as f:
+            return clean_words(json.load(f))
+    except (OSError, ValueError):
+        return []
+
+
+def save_words(words: list[dict]):
+    with _state_lock:
+        tmp = words_path() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(clean_words(words), f, ensure_ascii=False, indent=1)
+        os.replace(tmp, words_path())
+
+
 def fix_path(pid: str) -> str:
     return os.path.join(pdir(pid), "llm_fix.json")
 
@@ -251,23 +272,29 @@ def analysis_for(pid: str, st: dict) -> dict:
     if not loaded:
         raise HTTPException(409, "ยังถอดเสียงไม่เสร็จ")
     chunks, duration = loaded
-    decisions, ai, suggest, subs, fixes = None, {}, {}, {}, None
+    decisions, ai, suggest, subs, fixes, by_word = None, {}, {}, {}, None, set()
+    words = load_words()
     context = st.get("context") or ""
     if not (st["script"] or "").strip():
         decisions = cached_decisions(chunks, llm_path(pid))
         fixes = cached_fixes(chunks, context, fix_path(pid))
         ai, suggest = split_fixes(chunks, fixes or [], context)   # ชัวร์ใช้เลย / ไม่ชัวร์ให้ผู้ใช้เลือก
-        subs = subtitle_texts(chunks, ai, st.get("sub_edits"))
+        subs = subtitle_texts(chunks, ai, st.get("sub_edits"), words)
+        no_words = subtitle_texts(chunks, ai, st.get("sub_edits"))
+        by_word = {i for i, t in subs.items() if t != no_words.get(i)}     # ท่อนที่แก้ด้วย "แก้คำทั้งคลิป"
     res = analyze(chunks, duration, st["script"], params_of(st), st.get("overrides") or {},
                   decisions=decisions, subtitle_text=subs)
     edits = st.get("sub_edits") or {}
     for c in res["chunks"]:            # ซับท่อนนี้มาจากไหน: แก้เอง / AI / ถอดเสียง
         c["sub_src"] = ("user" if str(c["idx"]) in edits and c["text_fixed"] is not None
-                        else "ai" if c["idx"] in ai else None)
+                        else "word" if c["idx"] in by_word else "ai" if c["idx"] in ai else None)
         c["sub_suggest"] = suggest.get(c["idx"])      # คำแก้ที่ AI ไม่ชัวร์ (ยังใช้คำเดิมจนกว่าผู้ใช้เลือก)
     res["llm"] = {"model": model_name(), "used": decisions is not None,
                   "fixed": fixes is not None, "n_fixed": len(ai), "n_suggest": len(suggest),
                   "context": context}
+    # คำที่แก้ไว้ + เจอในคลิปนี้กี่ท่อน (นับจากข้อความถอดเสียง/ที่ AI แก้ ก่อนแทนคำ)
+    base = {c.idx: ai.get(c.idx, c.text) for c in chunks}
+    res["words"] = [{**w, "n": sum(1 for t in base.values() if w["from"] in t)} for w in words]
     return res
 
 
@@ -462,6 +489,27 @@ def ai_status(pid: str):
         return {"running": False}
     return {"running": True, "kind": p["kind"], "stage": p["stage"], "done": p["done"],
             "total": p["total"], "elapsed": round(time.time() - p["t0"], 1)}
+
+
+class WordReq(BaseModel):
+    from_: str = Field(alias="from")
+    to: str = ""
+
+
+@app.post("/api/words")
+def add_word(req: WordReq):
+    """แก้คำผิดทั้งคลิป เช่น "กระเภา" → "กะเพรา" (จำไว้ใช้กับทุกคลิป)"""
+    a = " ".join(req.from_.split())
+    if len(a) < 2:
+        raise HTTPException(400, "คำที่จะแก้สั้นเกินไป พิมพ์อย่างน้อย 2 ตัวอักษรนะครับ")
+    save_words(load_words() + [{"from": a, "to": req.to}])
+    return {"words": load_words()}
+
+
+@app.post("/api/words/remove")
+def remove_word(req: WordReq):
+    save_words([w for w in load_words() if w["from"] != " ".join(req.from_.split())])
+    return {"words": load_words()}
 
 
 @app.post("/api/projects/{pid}/retranscribe")

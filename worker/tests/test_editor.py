@@ -245,3 +245,20 @@ def test_create_project_keeps_context(tmp_path, monkeypatch):
     r = TestClient(s.app).post("/api/projects", files={"media": ("clip.m4a", b"x", "audio/mp4")},
                                data={"script": "", "context": " ร้านกะเพรานายหมู "})
     assert s.load_state(r.json()["id"])["context"] == "ร้านกะเพรานายหมู"
+
+
+def test_word_fix_whole_clip_and_remembered(noscript):
+    """แก้คำผิดทั้งคลิป: "ปราศาต" → "ปราสาท" ทุกจุด + จำไว้ (ไฟล์กลาง ใช้กับทุกคลิป) + ลบได้"""
+    c = TestClient(s.app)
+    before = c.get(f"/api/projects/{PID}").json()["analysis"]
+    assert before["words"] == []
+    r = c.post("/api/words", json={"from": "ปราศาต", "to": "ปราสาท"})
+    assert r.json()["words"] == [{"from": "ปราศาต", "to": "ปราสาท"}]
+    a = c.get(f"/api/projects/{PID}").json()["analysis"]
+    ch3 = a["chunks"][3]
+    assert "ปราสาทบายน" in ch3["sub_text"] and ch3["sub_src"] == "word"
+    assert a["words"][0]["n"] >= 1
+    assert any("ปราสาทบายน" in x["text"] for x in a["timing"]["subtitles"])
+    assert c.post("/api/words", json={"from": "ก", "to": "x"}).status_code == 400   # สั้นไป
+    c.post("/api/words/remove", json={"from": "ปราศาต"})
+    assert "ปราศาต" in c.get(f"/api/projects/{PID}").json()["analysis"]["chunks"][3]["sub_text"]

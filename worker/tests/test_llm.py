@@ -232,3 +232,28 @@ def test_call_json_reports_items_while_streaming():
     got = []
     data, _, _ = _call_json("s", "u", {}, "claude-haiku-5-5", StreamClient(), lambda m: None, got.append)
     assert got == [0, 1, 2] and len(data["decisions"]) == 2
+
+
+def test_unsure_decisions_kept_for_user_to_choose():
+    """ไม่ชัวร์ → เก็บไว้ก่อน + บอกว่าอาจต้องตัด (ผู้ใช้เลือกเองใน editor); ชัวร์ → ทำไปเลย"""
+    chunks = [chunk(0, 0, 2, "ซื้อหนึ่งแถมหนึ่งนะครับทุกเมนู"),
+              chunk(1, 3, 4, "ไม่ใช่ๆ"),
+              chunk(2, 5, 7, "กะเพราแดงหอมมากครับ เออยังไงอ่ะ"),
+              chunk(3, 8, 10, "ซื้อหนึ่งลดสิบห้าเปอร์เซ็นต์นะครับ")]
+    dec = [
+        # AI อยากตัด แต่หลักฐานในข้อความไม่พอ (โปรใหม่ต่างจากเดิม) → ไม่ชัวร์
+        {"idx": 0, "action": "drop", "category": "retake", "reason": "แก้เป็นโปรใหม่", "replaced_by": 3, "sure": True},
+        {"idx": 1, "action": "drop", "category": "off_script", "reason": "พูดกับตัวเอง", "replaced_by": None, "sure": True},
+        {"idx": 2, "action": "keep", "category": "keep", "reason": "ท้ายท่อนมีคำลังเล", "replaced_by": None, "sure": False},
+        {"idx": 3, "action": "keep", "category": "keep", "reason": "", "replaced_by": None, "sure": True},
+    ]
+    kept = apply_decisions(chunks, dec)
+    assert [c.idx for c in kept] == [0, 2, 3]
+    assert (chunks[0].sure, chunks[0].suggest, chunks[0].action) == (False, "drop", "keep")
+    assert "แก้เป็นโปรใหม่" in chunks[0].reason and "ถูกพูดซ้ำแค่" in chunks[0].reason
+    assert (chunks[1].sure, chunks[1].action) == (True, "drop")            # ชัวร์ → ตัดเลย
+    assert (chunks[2].sure, chunks[2].suggest) == (False, "drop")
+    assert chunks[3].sure and chunks[3].suggest is None
+    # AI บอกเองว่าไม่มั่นใจ แม้หลักฐานพอ → ไม่ตัด ให้ผู้ใช้เลือก
+    apply_decisions(chunks, [{**dec[1], "sure": False}])
+    assert (chunks[1].action, chunks[1].sure, chunks[1].suggest) == ("keep", False, "drop")

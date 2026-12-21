@@ -11,7 +11,7 @@ from .fillers import apply_mid_fillers
 from .restarts import word_boundary
 from .takes import FILLER_REASON, prepare_chunk
 
-PROMPT_VERSION = 2          # เปลี่ยน prompt/schema แล้วเพิ่มเลขนี้ → cache เก่าใช้ไม่ได้
+PROMPT_VERSION = 3          # เปลี่ยน prompt/schema แล้วเพิ่มเลขนี้ → cache เก่าใช้ไม่ได้
 
 # ทิ้งท่อนว่าเป็นเทคเก่า (retake): ท่อนยาวต้องมีหลักฐานว่าถูกพูดซ้ำจริง
 SHORT_FRAGMENT = 15         # ท่อนสั้นกว่านี้ (ตัวอักษรหลัง normalize) = เศษคำ เชื่อ AI ได้เลย
@@ -37,6 +37,9 @@ SYSTEM_PROMPT = """\
 - filler: มีแต่เสียง เอ่อ/อ่า/อืม ไม่มีเนื้อหา
 
 เก็บทุกท่อนที่เป็นเนื้อหาจริง ถ้าไม่แน่ใจให้เก็บ (ตัดเนื้อหาหายแย่กว่าเหลือท่อนซ้ำ)
+sure: true เมื่อมั่นใจ, false เมื่อกำกวม เช่น ไม่แน่ใจว่าเป็นเทคเก่าหรือเนื้อหาใหม่, เนื้อหาที่พูดใหม่ต่างจากเดิม
+(เช่น บอกโปรผิดแล้วบอกโปรใหม่), ไม่แน่ใจว่าพูดกับตัวเองหรือเป็นเนื้อหา, ท้ายท่อนมีคำลังเล/พูดกับตัวเองปนอยู่
+ท่อนที่ sure = false ผู้ใช้จะเป็นคนเลือกเองว่าจะตัดหรือเก็บ
 ตอบทุก idx ที่ได้รับ ครั้งละหนึ่งรายการ เหตุผล (reason) เขียนภาษาไทยสั้นๆ เช่น "เทคเก่า → ใช้ท่อน #12 แทน"
 replaced_by ใส่เฉพาะ retake ที่เหลือใส่ null
 """
@@ -55,8 +58,9 @@ DECISION_SCHEMA = {
                                  "enum": ["keep", "retake", "off_script", "filler"]},
                     "reason": {"type": "string"},
                     "replaced_by": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+                    "sure": {"type": "boolean"},
                 },
-                "required": ["idx", "action", "category", "reason", "replaced_by"],
+                "required": ["idx", "action", "category", "reason", "replaced_by", "sure"],
                 "additionalProperties": False,
             },
         }
@@ -146,17 +150,25 @@ def apply_decisions(chunks: list[Chunk], decisions: list[dict]) -> list[Chunk]:
             c.action, c.category, c.reason = "drop", "filler", FILLER_REASON
             continue
         d = by_idx.get(c.idx)
+        ai_reason = str((d or {}).get("reason") or "").strip()
+        ai_sure = (d or {}).get("sure") is not False      # คำตอบเก่า (prompt v1–2) ไม่มี sure → ถือว่าชัวร์
         if d and d.get("action") == "drop" and d.get("category") in _DROP_CATEGORIES:
             v = (retake_verdict(c, d.get("replaced_by"), by_chunk)
                  if d["category"] == "retake" else ("drop", None))
-            if v[0] == "drop":
+            if v[0] == "drop" and ai_sure:
                 c.action, c.category = "drop", d["category"]
-                c.reason = str(d.get("reason") or "").strip() or "AI ตัดสินว่าทิ้ง"
+                c.reason = ai_reason or "AI ตัดสินว่าทิ้ง"
                 continue
             if v[0] == "trim":
+                # จุดตัดยืนยันด้วยข้อความ (ท่อนหลังพูดซ้ำตั้งแต่ตรงนั้น) → ชัวร์ (ดึงกลับได้ใน editor)
                 c.cut_end, c.category, c.reason = v[1], "trimmed", v[2]
             else:
-                c.reason = v[1]
+                # AI อยากตัด แต่ไม่มั่นใจ หรือหลักฐานในข้อความไม่พอ → เก็บไว้ก่อน ให้ผู้ใช้เลือก
+                c.sure, c.suggest = False, "drop"
+                c.reason = ai_reason if v[0] == "drop" else f"{v[1]} · AI: {ai_reason}" if ai_reason else v[1]
+        elif d and not ai_sure:
+            c.sure, c.suggest = False, "drop"             # AI เก็บไว้ แต่ไม่มั่นใจ (เช่น มีคำลังเลปน)
+            c.reason = ai_reason
         if d is None:
             c.reason = "AI ไม่ได้ตัดสินท่อนนี้ → เก็บไว้"
         c.span = (0, 0)

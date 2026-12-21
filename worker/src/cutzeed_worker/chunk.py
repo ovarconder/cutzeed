@@ -26,11 +26,14 @@ class Chunk:
     cut_end: float | None = None  # ถ้าถูกตัดท้าย (เทคเสียต่อท้ายในท่อนเดียวกัน)
     norm_words: list = field(default_factory=list)  # [(start, end, คำ normalize)] หลังตัด filler หัว/ท้าย
     inner_cuts: list = field(default_factory=list)  # [(s, e)] ช่วงที่ตัดกลางท่อน (พูดผิดแล้วพูดใหม่ทันที)
+    sure: bool = True             # ระบบมั่นใจในการตัดสินท่อนนี้ไหม (ไม่ชัวร์ → ให้ผู้ใช้เลือก)
+    suggest: str | None = None    # ไม่ชัวร์: ทางเลือกที่ระบบเอนไปทาง ("drop" = อาจต้องตัด) — action ยังเป็น keep ไว้ก่อน
 
     def reset(self):
         self.action, self.category, self.reason = "keep", "keep", ""
         self.cut_end, self.span, self.score = None, None, 0.0
         self.inner_cuts = []
+        self.sure, self.suggest = True, None
 
     def keep_end(self) -> float:
         return self.cut_end if self.cut_end is not None else self.speech_end

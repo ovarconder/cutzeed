@@ -130,6 +130,7 @@ def analyze(chunks: list[Chunk], duration: float, script_text: str, params: Para
                     "keep_start": round(ks, 3), "keep_end": round(ke, 3),
                     "full_end": round(min(duration, c.speech_end + params.pad), 3),
                     "removed": cut_info[c.idx],
+                    "gone": c.idx in all_cut,          # ผู้ใช้ตัดทุกช่วงย่อย = ทั้งท่อนหายไป
                     "parts": [{**p.to_dict(), "state": ov.get(p.id) or p.state,
                                "doubt": max([w["doubt"] for w in words
                                              if p.start <= (w["s"] + w["e"]) / 2 < p.end] or [0])}

@@ -9,7 +9,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E✂%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
-<script src="/core.js?v=2"></script>
+<script src="/core.js?v=3"></script>
 <style>
 /* Quiet Luxury: พื้นอุ่น 60% · พื้นผิว 30% (เส้นบาง) · สีบรอนซ์ 10% ใช้กับปุ่มหลักปุ่มเดียวเท่านั้น */
 :root{
@@ -78,6 +78,41 @@ video{display:block;width:100%;max-height:40vh;background:#000}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface)}
 .seg button{border:0;border-radius:0;background:transparent;color:var(--dim);min-height:44px;padding:8px 14px}
 .seg button.on{background:var(--accent-soft);color:var(--text);font-weight:600}
+
+/* timeline แบบ CapCut: ทุกช่วงเรียงตามเวลา กว้างตามความยาว · แตะช่วงไหน แผงด้านล่างแสดงช่วงนั้น */
+.tl{border-bottom:1px solid var(--line);padding:12px 0 10px}
+.tl .strip{display:flex;gap:4px;overflow-x:auto;padding:4px 20px 8px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.tl .strip::-webkit-scrollbar{display:none}
+.blk{flex:0 0 auto;position:relative;height:60px;min-height:0;padding:6px 10px;border-radius:12px;border:1px solid var(--line);
+  background:var(--surface);font-size:14px;line-height:1.4;text-align:left;display:flex;align-items:center;overflow:hidden}
+.blk span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.blk.gap{margin-left:10px}
+.blk.off{background:repeating-linear-gradient(135deg,var(--surface2) 0 6px,transparent 6px 12px);color:var(--meta);text-decoration:line-through}
+.blk.ask{border:1.5px dashed var(--accent)}
+.blk.now{box-shadow:inset 0 -3px 0 var(--text)}
+.blk.sel{border:2px solid var(--accent);background:var(--accent-soft)}
+.blk.sel.off{background:repeating-linear-gradient(135deg,var(--accent-soft) 0 6px,transparent 6px 12px)}
+.blk .dot{position:absolute;top:4px;right:5px;width:18px;height:18px;border-radius:50%;background:var(--accent);color:var(--accent-ink);
+  font-size:12px;font-weight:700;line-height:18px;text-align:center;text-decoration:none}
+.tl .legend{display:flex;flex-wrap:wrap;gap:4px 14px;padding:0 20px;font-size:13px;color:var(--meta)}
+.tl .legend i{display:inline-block;width:14px;height:10px;border-radius:3px;border:1px solid var(--line);margin-right:5px;vertical-align:-1px}
+.tl .legend .lc{background:repeating-linear-gradient(135deg,var(--surface2) 0 3px,transparent 3px 6px)}
+.tl .legend .la{border:1.5px dashed var(--accent)}
+.tl .legend .lq{border-radius:50%;width:10px;background:var(--accent);border:0}
+.detail{margin:14px 20px 4px}
+.detail .k{display:flex;justify-content:space-between;gap:10px;color:var(--meta);font-size:14px}
+.detail .heard{font-size:19px;line-height:1.7;margin:10px 0 4px}
+.detail .d1{text-decoration:underline dotted var(--accent) 2px;text-underline-offset:5px}
+.detail .d2{background:var(--accent-soft);text-decoration:underline wavy var(--cut) 1.5px;text-underline-offset:5px;border-radius:4px}
+.detail .x{color:var(--meta);text-decoration:line-through}
+.detail .why{color:var(--dim);margin:6px 0 0}
+.detail .subl{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.detail .subl .lbl3{font-size:14px;color:var(--meta)}
+.detail .sugg{color:var(--ok);font-weight:500}
+.detail .acts{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
+.detail .acts button{min-height:56px;font-size:17px}
+.detail .row2{display:flex;gap:10px;margin-top:10px}
+.detail .row2 > *{flex:1}
 
 .wrap{padding:20px 20px calc(150px + var(--safe-b))}
 .sum{padding:20px 20px 0}
@@ -163,10 +198,12 @@ footer .quiet{margin-top:2px;min-height:44px;padding:8px 12px}
   header .in{padding:14px 40px}
   header select{max-width:420px}
   #ed{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:48px;padding:32px 40px 64px;align-items:start}
-  .left{position:sticky;top:96px}
+  .left{position:sticky;top:96px;max-height:calc(100vh - 112px);overflow-y:auto;scrollbar-width:thin}   /* สูงเกินจอ (timeline + แผง) → เลื่อนในคอลัมน์ได้ */
   .stage{border-radius:20px;overflow:hidden}
   video{max-height:calc(100vh - 470px);min-height:240px}
   .ctrl{padding:10px 0 16px;border-bottom:0}
+  .tl .strip,.tl .legend{padding-left:0;padding-right:0}
+  .detail{margin:14px 0 4px}
   footer{border-top:0}
   .sum{padding:8px 0 0}
   footer{position:static;background:none}
@@ -223,6 +260,13 @@ footer .quiet{margin-top:2px;min-height:44px;padding:8px 12px}
     </div>
   </div>
 
+  <div class="tl" id="tl">
+    <div class="strip" id="strip" aria-label="ช่วงต่างๆ ของคลิป เรียงตามเวลา"></div>
+    <div class="legend"><span><i></i>เก็บไว้</span><span><i class="lc"></i>ตัดออก</span>
+      <span><i class="la"></i>AI ไม่แน่ใจ</span><span><i class="lq"></i>ควรเช็กคำ</span></div>
+    <div id="detail"></div>
+  </div>
+
   <div class="sum">
     <div><span class="big num" id="sumNew"></span><span class="from num" id="sumOld"></span></div>
     <div class="line" id="sumLine"></div>
@@ -235,13 +279,11 @@ footer .quiet{margin-top:2px;min-height:44px;padding:8px 12px}
   <div class="wrap">
 
     <nav class="tabs">
-      <button data-tab="ask" class="on">รอคุณเลือก<span class="n" id="nAsk">0</span></button>
-      <button data-tab="cuts">ที่ตัดออก<span class="n" id="nCuts">0</span></button>
+      <button data-tab="cuts" class="on">ที่ตัดออก<span class="n" id="nCuts">0</span></button>
       <button data-tab="subs">ซับ</button>
       <button data-tab="pages" id="tabPages" style="display:none">เวลาแต่ละหน้า</button>
     </nav>
-    <section id="tab-ask"></section>
-    <section id="tab-cuts" style="display:none"></section>
+    <section id="tab-cuts"></section>
     <section id="tab-subs" style="display:none"></section>
     <section id="tab-pages" style="display:none"></section>
     <p style="text-align:center;margin-top:32px"><a href="/advanced" class="meta">โหมดละเอียด (สำหรับคนตัดต่อเป็น)</a></p>
@@ -271,8 +313,8 @@ footer .quiet{margin-top:2px;min-height:44px;padding:8px 12px}
 <script>
 const $ = id => document.getElementById(id);
 const player = $("player");
-let pid = null, state = null, A = null, ov = {}, intervals = [], preview = true, tab = "ask";
-let askEdit = false, askPos = 0, pollT = null, saveT = null, rangeEnd = null, editingIdx = -1, busy = false;
+let pid = null, state = null, A = null, ov = {}, intervals = [], preview = true, tab = "cuts";
+let pollT = null, saveT = null, rangeEnd = null, editingIdx = -1, busy = false;
 
 const api = async (url, opt) => {
   const r = await fetch(url, opt);
@@ -321,6 +363,8 @@ async function openProject(id){
   if (state.status === "error") { $("ed").style.display = "none"; toast("เตรียมคลิปนี้ไม่สำเร็จ ลองส่งคลิปใหม่อีกครั้งนะครับ", 0); return; }
   if (!res.analysis) return;
   $("ed").style.display = "";
+  checked = new Set(state.checked || []);
+  if (player.dataset.seg !== id) { selId = null; player.dataset.seg = id; }
   setAnalysis(res.analysis, state.overrides);
 }
 
@@ -366,12 +410,12 @@ function render(){
   $("sumLine").textContent = needAi()
     ? "ตอนนี้ตัดแค่ช่วงเงียบและ เอ่อ/อ่า"
     : `ตัดส่วนที่พูดผิด/พูดซ้ำออก ${(A.duration - len).toFixed(0)} วินาที`;
-  const left = askItems().filter(x => !x.decided).length;
-  $("nAsk").textContent = left; $("nAsk").classList.toggle("hot", left > 0);
+  renderTimeline();
+  const left = attentionLeft();
   $("nCuts").textContent = cutItems().filter(x => !x.restored).length;
   const scenes = (A.timing || {}).scenes || [];
   $("tabPages").style.display = scenes.length ? "" : "none";
-  if (!scenes.length && tab === "pages") tab = "ask";
+  if (!scenes.length && tab === "pages") tab = "cuts";
   renderCta(left);
   renderTab();
   showTime();
@@ -385,8 +429,8 @@ function renderCta(left){
     cta.textContent = "✨ ให้ AI ช่วยหาช่วงที่พูดซ้ำ"; cta.onclick = runAi;
     alt.textContent = "ข้าม บันทึกคลิปเลย"; alt.style.display = ""; alt.onclick = doExport;
   } else if (left){
-    cta.textContent = `เลือกอีก ${left} จุด`; cta.onclick = () => { tab = "ask"; askPos = firstUndecided(); renderTab(); scrollToTabs(); };
-    alt.textContent = "บันทึกคลิปเลย (จุดที่ยังไม่เลือก ระบบเก็บไว้ให้)"; alt.style.display = ""; alt.onclick = doExport;
+    cta.textContent = `ดูจุดที่ควรเช็ก (${left})`; cta.onclick = nextAttention;
+    alt.textContent = "บันทึกคลิปเลย (จุดที่ยังไม่ได้ดู ระบบใช้ตามที่ AI เลือก)"; alt.style.display = ""; alt.onclick = doExport;
   } else {
     cta.textContent = "⬇ บันทึกคลิปที่ตัดแล้ว"; cta.onclick = doExport;
   }
@@ -396,8 +440,8 @@ const scrollToTabs = () => document.querySelector(".tabs").scrollIntoView({behav
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { tab = b.dataset.tab; renderTab(); });
 function renderTab(){
   document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
-  for (const t of ["ask", "cuts", "subs", "pages"]) $("tab-" + t).style.display = t === tab ? "" : "none";
-  ({ask: renderAsk, cuts: renderCuts, subs: renderSubs, pages: renderPages})[tab]();
+  for (const t of ["cuts", "subs", "pages"]) $("tab-" + t).style.display = t === tab ? "" : "none";
+  ({cuts: renderCuts, subs: renderSubs, pages: renderPages})[tab]();
 }
 function setOverride(idx, val){
   if (val === undefined) delete ov[idx]; else ov[idx] = val;
@@ -410,81 +454,169 @@ async function saveOverrides(){
   catch (e) { toast(sorry(e), 0); }
 }
 
-// ---------------- รอคุณเลือก: การ์ดทีละจุด ----------------
-function askItems(){
+// ---------------- timeline: ทุกช่วงเรียงตามเวลา + แผงของช่วงที่เลือก ----------------
+// ช่วง = ช่วงย่อย (กลุ่มคำ) ของท่อน หรือทั้งท่อนถ้าแบ่งไม่ได้
+// ควรเช็ก = AI ไม่แน่ใจว่าตัดไหม / มีคำที่ตัวถอดเสียงไม่มั่นใจมาก / AI เสนอแก้ซับ — จนกว่าผู้ใช้จะเลือกหรือบอกว่าถูกแล้ว
+const PXS = 26, MINW = 72;                      // ความกว้างช่วง: 26px ต่อวินาที อย่างน้อย 72px (นิ้วแตะได้)
+let segs = [], selId = null, nowId = null, stripTouch = 0, checked = new Set(), subEdit = false, checkT = null;
+const partState = (c, p) => ov[p.id] || (ov[c.idx] === "full" ? "keep" : p.state);
+function buildSegs(){
   const out = [];
-  for (const c of A.chunks){
-    if (c.sure === false) out.push({kind: "take", c, decided: ov[c.idx] !== undefined});
-    if (!A.has_script && c.sub_suggest && isKept(c)) out.push({kind: "sub", c, decided: c.sub_src === "user"});
+  for (const c of [...A.chunks].sort((a, b) => a.start - b.start)){
+    const ck = isKept(c), ws = c.words || [], unsure = c.sure === false && ov[c.idx] === undefined;
+    const ps = (c.parts || []).length ? c.parts : [null];
+    ps.forEach((p, i) => {
+      const s = p ? p.start : c.start, e = p ? p.end : c.end;
+      const words = p ? ws.filter(w => (w.s + w.e) / 2 >= s && (w.s + w.e) / 2 < e) : ws;
+      out.push({id: p ? p.id : String(c.idx), c, p, s, e, words, first: i === 0,
+        text: p ? p.text : (c.text || "…"),
+        kept: ck && (!p || partState(c, p) !== "drop"),
+        ask: (p && p.suggest && ov[p.id] === undefined) || (unsure && i === 0),
+        doubt: Math.max(0, ...words.map(w => w.doubt || 0))});
+    });
+  }
+  for (const x of out){
+    // ข้อเสนอแก้ซับเป็นของทั้งท่อน → เตือนที่ช่วงแรกที่เก็บไว้ของท่อน
+    x.sub = !A.has_script && !!x.c.sub_suggest && x.c.sub_src !== "user" && x.kept &&
+            out.find(y => y.c === x.c && y.kept) === x;
+    x.wordy = x.kept && !checked.has(x.id) && (x.doubt >= 2 || x.sub);
+    x.attention = x.ask || x.wordy;
   }
   return out;
 }
-const firstUndecided = () => Math.max(0, askItems().findIndex(x => !x.decided));
-function renderAsk(){
-  const items = askItems(), box = $("tab-ask");
-  if (!items.length){
-    box.innerHTML = needAi()
-      ? `<div class="calm"><div class="big">ยังไม่ได้ให้ AI ช่วย</div>กดปุ่มด้านล่าง แล้วจุดที่ไม่แน่ใจจะมาให้คุณเลือกตรงนี้</div>`
-      : `<div class="calm"><div class="big">✓ ไม่มีอะไรต้องเลือก</div>ระบบมั่นใจทุกจุด ดูสิ่งที่ตัดออกได้ที่แท็บ "ที่ตัดออก"</div>`;
+const attentionLeft = () => segs.filter(x => x.attention).length;
+
+function renderTimeline(){
+  segs = buildSegs();
+  const strip = $("strip"), keep = strip.scrollLeft;
+  let prevEnd = -1;
+  strip.innerHTML = segs.map(x => {
+    const w = Math.max(MINW, (x.e - x.s) * PXS), gap = prevEnd >= 0 && x.s - prevEnd > 0.3 ? " gap" : "";
+    prevEnd = x.e;
+    const cls = `blk${gap}${x.kept ? "" : " off"}${x.ask ? " ask" : ""}${x.id === selId ? " sel" : ""}${x.id === nowId ? " now" : ""}`;
+    const label = x.kept ? "เก็บไว้" : "ตัดออก";
+    return `<button class="${cls}" style="width:${w.toFixed(0)}px" data-seg="${x.id}" aria-label="${CZ.fmt(x.s)} ${label}: ${CZ.esc(x.text)}">
+      <span>${CZ.esc(x.text)}</span>${x.wordy ? `<b class="dot" aria-hidden="true">?</b>` : ""}</button>`;
+  }).join("");
+  strip.scrollLeft = keep;
+  renderDetail();
+}
+$("strip").addEventListener("click", e => {
+  const b = e.target.closest("[data-seg]"); if (!b) return;
+  selectSeg(b.dataset.seg, false);
+});
+for (const ev of ["touchstart", "wheel", "pointerdown"]) $("strip").addEventListener(ev, () => stripTouch = Date.now(), {passive: true});
+
+function selectSeg(id, scroll = true){
+  selId = id; subEdit = false;
+  const x = segs.find(y => y.id === id);
+  if (x){ rangeEnd = null; player.pause(); player.currentTime = x.s; }
+  renderTimeline();
+  centerSeg(id, false);                       // ทันที (เลื่อนนุ่มพร้อมกับเลื่อนหน้า บางเครื่องจะชนกันแล้วไม่เลื่อน)
+  if (scroll && innerWidth < 960) $("tl").scrollIntoView({behavior: "smooth", block: "start"});
+}
+function centerSeg(id, smooth = true){
+  const b = $("strip").querySelector(`[data-seg="${id}"]`);
+  if (b) $("strip").scrollTo({left: b.offsetLeft - $("strip").clientWidth / 2 + b.offsetWidth / 2, behavior: smooth ? "smooth" : "auto"});
+}
+function nextAttention(){
+  const i = segs.findIndex(x => x.id === selId);
+  const order = [...segs.slice(i + 1), ...segs.slice(0, i + 1)];
+  const x = order.find(y => y.attention && y.id !== selId);
+  if (!x) return toast("เช็กครบทุกจุดแล้ว ✓ พร้อมบันทึกคลิป");
+  selectSeg(x.id);
+}
+function markChecked(id){
+  checked.add(id);
+  clearTimeout(checkT);
+  checkT = setTimeout(() => jpost(`/api/projects/${pid}/checked`, {checked: [...checked]}, "PUT").catch(e => toast(sorry(e), 0)), 300);
+}
+
+function renderDetail(){
+  const box = $("detail"), x = segs.find(y => y.id === selId);
+  if (!x){
+    const n = attentionLeft();
+    box.innerHTML = segs.length ? `<p class="meta" style="margin:10px 20px 0">${n ? `แตะช่วงไหนก็ได้เพื่อฟังและแก้ · มี ${n} จุดที่ควรเช็ก` : "แตะช่วงไหนก็ได้เพื่อฟังและแก้"}</p>` : "";
     return;
   }
-  if (!items.some(x => !x.decided) && askPos >= items.length){
-    box.innerHTML = `<div class="calm"><div class="big">✓ เลือกครบแล้ว</div>พร้อมบันทึกคลิป<br><button class="quiet" id="reAsk">ดูที่เลือกไว้อีกครั้ง</button></div>`;
-    $("reAsk").onclick = () => { askPos = 0; renderAsk(); }; return;
-  }
-  askPos = Math.min(Math.max(0, askPos), items.length - 1);
-  const x = items[askPos], c = x.c;
-  const picked = x.kind === "take"
-    ? (ov[c.idx] === "drop" ? "คุณเลือก: ตัดออก" : ov[c.idx] ? "คุณเลือก: เก็บไว้" : "")
-    : (x.decided ? (subText(c) === c.sub_suggest ? "คุณเลือก: ใช้คำที่แก้" : "คุณเลือก: ใช้คำเดิม") : "");
-  box.innerHTML = `<div class="surface card">
-    <div class="k"><span>จุดที่ ${askPos + 1} จาก ${items.length}</span><span>${picked}</span></div>
-    ${x.kind === "take" && askEdit
-      ? `<label class="lbl" for="askIn" style="margin-top:12px">ข้อความที่ถูก</label><input id="askIn" value="${CZ.esc(subText(c) || "")}">
-         <div class="why" style="margin-top:6px">${CZ.esc(c.reason || "")}</div>`
-      : x.kind === "take"
-      ? `<div class="q">“${CZ.esc(subText(c) || c.text || "…")}”</div><div class="why">${CZ.esc(c.reason || "ระบบไม่แน่ใจว่าควรตัดช่วงนี้ไหม")}</div>`
-      : `<div class="q">“${CZ.esc(c.text)}”</div><div class="why">ซับช่วงนี้อาจสะกดผิด AI เสนอให้แก้เป็น</div><div class="sugg">“${CZ.esc(c.sub_suggest)}”</div>`}
-    <button class="listen" id="aListen">▶ ฟังช่วงนี้</button>
-    <div class="acts" ${askEdit ? 'style="grid-template-columns:auto 1fr"' : ""}>${x.kind === "take" && askEdit
-      ? `<button data-a="cancelEdit">ยกเลิก</button><button data-a="editKeep">บันทึกแล้วเก็บไว้</button>`
-      : x.kind === "take"
-      ? `<button class="cut" data-a="drop">✂ ตัดออก</button><button data-a="keep">เก็บไว้</button>`
-      : `<button data-a="ai">ใช้คำที่แก้</button><button data-a="orig">ใช้คำเดิม</button>`}</div>
-    ${x.kind === "take" && !askEdit ? `<button class="quiet" id="aEdit" style="width:100%;margin-top:8px">ข้อความผิด? แก้คำแล้วเก็บไว้</button>` : ""}
-    ${x.kind === "sub" && pendingSubs().length > 1 ? `<button class="quiet" id="aAllSub" style="width:100%;margin-top:8px">ดูคำที่ AI เสนอแก้ทั้งหมดในหน้าเดียว (${pendingSubs().length})</button>` : ""}
-    <div class="pager"><button class="quiet" id="aPrev" ${askPos ? "" : "disabled"}>‹ ก่อนหน้า</button>
-      <button class="quiet" id="aNext">${askPos < items.length - 1 ? "ข้ามไปก่อน ›" : "จบ ›"}</button></div>
+  const c = x.c, whole = !x.p;
+  const heard = x.words.length
+    ? x.words.map(w => `<span class="${w.doubt === 2 ? "d2" : w.doubt === 1 ? "d1" : ""}${w.kept ? "" : " x"}">${CZ.esc(w.w)}</span>`).join("")
+    : CZ.esc(x.text);
+  const why = !x.kept
+    ? (x.p && partState(c, x.p) === "drop" ? (x.p.reason || "ตัดช่วงนี้ออก") : c.reason || "ตัดช่วงนี้ออก")
+    : x.ask ? (x.p && x.p.suggest ? `AI ไม่แน่ใจ: ${x.p.reason || "อาจต้องตัดช่วงนี้"}` : `AI ไม่แน่ใจทั้งประโยคนี้: ${c.reason || "อาจต้องตัด"}`)
+    : x.doubt >= 2 && !checked.has(x.id) ? "มีคำที่ระบบฟังไม่ชัด (ขีดเส้นใต้) ฟังแล้วแก้ซับได้เลย" : "";
+  const st = subText(c) || "";
+  const subBlock = A.has_script || !x.kept ? "" : subEdit
+    ? `<div class="subl"><label class="lbl" for="segSub">ซับของประโยคนี้</label><input id="segSub" value="${CZ.esc(st)}">
+        <div class="row2"><button class="primary" id="segSubSave">บันทึก</button><button id="segSubCancel">ยกเลิก</button></div></div>`
+    : `<div class="subl"><div class="lbl3">ซับ${{user: " · แก้เอง", ai: " · AI แก้", word: " · แก้คำ"}[c.sub_src] || ""}</div>
+        <div>${st ? CZ.esc(st) : `<span class="meta">(ไม่แสดงซับ)</span>`}</div>
+        ${x.sub ? `<div class="lbl3" style="margin-top:8px">AI เสนอให้แก้เป็น</div><div class="sugg">${CZ.esc(c.sub_suggest)}</div>
+          <div class="row2"><button id="segSubAi">ใช้คำที่ AI เสนอ</button><button id="segSubOrig">ใช้คำเดิม</button></div>` : ""}
+        <button class="quiet" id="segSubEdit" style="padding-left:0">✎ แก้ซับเอง</button></div>`;
+  box.innerHTML = `<div class="surface detail">
+    <div class="k"><span class="num">${CZ.fmt(x.s)}–${CZ.fmt(x.e)}</span><span>${x.kept ? "เก็บไว้" : "✂ ตัดออก"}</span></div>
+    <div class="lbl3 meta" style="margin-top:8px">ได้ยินว่า</div>
+    <div class="heard">${heard}</div>
+    ${why ? `<div class="why">${CZ.esc(why)}</div>` : ""}
+    ${subBlock}
+    <div class="acts"><button id="segPlay">▶ ฟังช่วงนี้</button>
+      ${x.kept ? `<button class="cut" id="segToggle">✂ ตัดช่วงนี้</button>` : `<button id="segToggle">↩ เก็บช่วงนี้</button>`}</div>
+    ${x.ask && x.kept ? `<button id="segOk" style="width:100%;margin-top:12px">เก็บไว้ ไม่ต้องตัด</button>` : ""}
+    ${x.wordy && !x.ask ? `<button id="segOk" style="width:100%;margin-top:12px">✓ ถูกแล้ว</button>` : ""}
+    ${!whole && c.sure === false && x.first ? `<button class="quiet" id="segWhole" style="width:100%">${isKept(c) ? "ตัดทั้งประโยค" : "เก็บทั้งประโยค"}</button>` : ""}
+    <div class="pager"><button class="quiet" id="segClose">ปิด</button>
+      <button class="quiet" id="segNext">${attentionLeft() ? `จุดถัดไปที่ควรเช็ก (${attentionLeft()}) ›` : "ช่วงถัดไป ›"}</button></div>
   </div>`;
-  $("aListen").onclick = () => playRange(c.start, c.end);
-  $("aPrev").onclick = () => { askEdit = false; askPos--; renderAsk(); };
-  $("aNext").onclick = () => { askEdit = false; askPos++; renderAsk(); };
-  if ($("aEdit")) $("aEdit").onclick = () => { askEdit = true; renderAsk(); $("askIn").focus(); };
-  if ($("aAllSub")) $("aAllSub").onclick = () => { tab = "subs"; renderTab(); scrollToTabs(); };
-  box.querySelectorAll("[data-a]").forEach(b => b.onclick = async () => {
-    const a = b.dataset.a, back = askPos;
-    if (a === "cancelEdit") { askEdit = false; return renderAsk(); }
-    if (a === "editKeep") {                                  // แก้ข้อความ + เก็บไว้ ในขั้นเดียว
-      const before = subText(c), after = $("askIn").value;
-      askEdit = false;
-      if (after.trim() !== (before || "").trim()) await saveSub(c.idx, after);
-      setOverride(c.idx, "keep");
-      offerAllWord(before, after, c.idx, "แก้ข้อความและเก็บช่วงนี้ไว้แล้ว");
-      askPos++; return renderAsk();
-    }
-    if (x.kind === "take"){
-      const before = ov[c.idx];
-      setOverride(c.idx, a);
-      toast(a === "drop" ? "ตัดช่วงนี้ออกแล้ว" : "เก็บช่วงนี้ไว้แล้ว", 4000,
-            {label: "เลิกทำ", run: () => { setOverride(c.idx, before); askPos = back; renderAsk(); }});
-    } else {
-      const before = c.sub_src === "user" ? subText(c) : null;
-      await saveSub(c.idx, a === "ai" ? c.sub_suggest : c.text);
-      toast(a === "ai" ? "ใช้คำที่แก้แล้ว" : "ใช้คำเดิมแล้ว", 4000,
-            {label: "เลิกทำ", run: async () => { await saveSub(c.idx, before); askPos = back; renderAsk(); }});
-    }
-    askPos++; renderAsk();                                  // เลือกแล้วไปจุดถัดไปเลย
-  });
+  $("segPlay").onclick = () => playRange(x.s, x.e, false);
+  $("segToggle").onclick = () => toggleSeg(x);
+  $("segClose").onclick = () => { selId = null; renderTimeline(); };
+  $("segNext").onclick = () => attentionLeft() ? nextAttention() : selectSeg((segs[segs.indexOf(x) + 1] || segs[0]).id);
+  if ($("segOk")) $("segOk").onclick = () => {
+    if (x.ask) { x.p && x.p.suggest ? setPartOv(x.p.id, "keep") : setOverride(c.idx, "keep"); }
+    markChecked(x.id); render(); nextAttention();
+  };
+  if ($("segWhole")) $("segWhole").onclick = () => {
+    const before = ov[c.idx];
+    setOverride(c.idx, isKept(c) ? "drop" : "keep"); markChecked(x.id);
+    toast(isKept(c) ? "เก็บทั้งประโยคแล้ว" : "ตัดทั้งประโยคแล้ว", 4000, {label: "เลิกทำ", run: () => setOverride(c.idx, before)});
+  };
+  if ($("segSubEdit")) $("segSubEdit").onclick = () => { subEdit = true; renderDetail(); $("segSub").focus(); };
+  if ($("segSubCancel")) $("segSubCancel").onclick = () => { subEdit = false; renderDetail(); };
+  if ($("segSubSave")) $("segSubSave").onclick = async () => {
+    const before = st, after = $("segSub").value;
+    subEdit = false; markChecked(x.id);
+    await saveSub(c.idx, after);
+    offerAllWord(before, after, c.idx, "บันทึกซับแล้ว");
+  };
+  if ($("segSubAi")) $("segSubAi").onclick = async () => { markChecked(x.id); await saveSub(c.idx, c.sub_suggest);
+    toast("ใช้คำที่ AI เสนอแล้ว", 4000, {label: "เลิกทำ", run: () => saveSub(c.idx, null)}); };
+  if ($("segSubOrig")) $("segSubOrig").onclick = async () => { markChecked(x.id); await saveSub(c.idx, c.text);
+    toast("ใช้คำเดิมแล้ว", 4000, {label: "เลิกทำ", run: () => saveSub(c.idx, null)}); };
+}
+
+// ตัด/เก็บช่วง: ช่วงย่อย → server คำนวณจุดตัดใหม่ / ทั้งท่อน → คำนวณในหน้าเว็บได้เลย
+function toggleSeg(x){
+  const to = x.kept ? "drop" : "keep";
+  markChecked(x.id);
+  if (x.p){
+    const before = ov[x.p.id];
+    if (to === "keep" && !isKept(x.c)) setOverride(x.c.idx, "keep");   // ทั้งท่อนถูกตัดอยู่ → เอาท่อนกลับมาก่อน
+    setPartOv(x.p.id, to);
+    toast(to === "drop" ? "ตัดช่วงนี้แล้ว" : "เก็บช่วงนี้แล้ว", 4000, {label: "เลิกทำ", run: () => setPartOv(x.p.id, before)});
+  } else {
+    const before = ov[x.c.idx];
+    setOverride(x.c.idx, to);
+    toast(to === "drop" ? "ตัดช่วงนี้แล้ว" : "เก็บช่วงนี้แล้ว", 4000, {label: "เลิกทำ", run: () => setOverride(x.c.idx, before)});
+  }
+}
+async function setPartOv(id, val){
+  if (val === undefined) delete ov[id]; else ov[id] = val;
+  clearTimeout(saveT);
+  try { await jpost(`/api/projects/${pid}/overrides`, {overrides: ov}, "PUT"); await reload(); }
+  catch (e) { toast(sorry(e), 0); }
 }
 
 // ---------------- ที่ตัดออก: ทุกจุดที่ระบบตัด + ฟัง + ดึงกลับ ----------------
@@ -698,9 +830,8 @@ async function runAi(){
   try {
     const r = await withAi("AI กำลังฟังหาช่วงที่พูดซ้ำ", () => jpost(`/api/projects/${pid}/llm`, {}));
     state = r.state; setAnalysis(r.analysis, state.overrides);
-    const n = askItems().filter(x => !x.decided).length;
-    toast(n ? `เสร็จแล้ว ✓ มี ${n} จุดที่อยากให้คุณช่วยเลือก` : "เสร็จแล้ว ✓ พร้อมบันทึกคลิป");
-    tab = n ? "ask" : "cuts"; askPos = 0; renderTab();
+    const n = attentionLeft();
+    toast(n ? `เสร็จแล้ว ✓ มี ${n} จุดที่ควรเช็ก (แตะปุ่มด้านล่าง)` : "เสร็จแล้ว ✓ พร้อมบันทึกคลิป");
   } catch (e) { render(); toast(sorry(e), 0); }
 }
 async function fixSubs(){
@@ -735,10 +866,10 @@ window.addEventListener("pointerup", () => seeking = false);
 $("back5").onclick = () => seekView(toView(player.currentTime) - 5);
 player.onpause = () => $("playBtn").textContent = "▶ เล่น";
 // ฟังเฉพาะช่วง (จากต้นฉบับ) แล้วหยุดเอง
-function playRange(s, e){
+function playRange(s, e, scrollUp = true){
   setPreview(false); rangeEnd = e + 0.1;
   player.currentTime = Math.max(0, s - 0.2); player.play();
-  scrollTo({top: 0, behavior: "smooth"});
+  if (scrollUp) scrollTo({top: 0, behavior: "smooth"});
 }
 // แถบเลื่อน + เวลา (เรียกทุกเฟรม และตอนวิดีโอเปลี่ยนตำแหน่ง/เปลี่ยนโหมด)
 function showTime(t = player.currentTime){
@@ -760,6 +891,14 @@ function tick(){
         const next = intervals.find(([s]) => s > t);
         if (next) { player.currentTime = next[0]; t = next[0]; } else player.pause();
       }
+    }
+    const now = segs.find(x => t >= x.s && t < x.e);
+    if ((now && now.id) !== nowId){                     // ช่วงที่กำลังเล่น: ขีดใต้ + เลื่อนแถบตาม (ถ้าไม่ได้กำลังปัดแถบเอง)
+      const strip = $("strip");
+      if (nowId) strip.querySelector(`[data-seg="${nowId}"]`)?.classList.remove("now");
+      nowId = now ? now.id : null;
+      if (nowId){ strip.querySelector(`[data-seg="${nowId}"]`)?.classList.add("now");
+        if (!player.paused && Date.now() - stripTouch > 2500) centerSeg(nowId); }
     }
     const c = A.chunks.find(c => t >= c.start - 0.1 && t < c.end + 0.1);
     $("caption").textContent = c && (!preview || isKept(c)) ? (A.has_script ? c.text : subText(c)) : "";

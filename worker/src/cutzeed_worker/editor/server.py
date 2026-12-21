@@ -555,6 +555,19 @@ def set_subtitle(pid: str, req: SubtitleReq):
             "timing": res["timing"]}
 
 
+class CheckedReq(BaseModel):
+    checked: list[str]             # รหัสช่วงที่ผู้ใช้ดูแล้วว่าถูก ("15b" ช่วงย่อย, "7" ทั้งท่อน)
+
+
+@app.put("/api/projects/{pid}/checked")
+def set_checked(pid: str, req: CheckedReq):
+    """ช่วงที่ผู้ใช้ดูแล้ว (ไม่ต้องเตือนให้เช็กอีก) — เช่น ช่วงที่มีคำน่าสงสัยแต่จริงๆ ถูกแล้ว"""
+    st = load_state(pid)
+    st["checked"] = sorted({x for x in req.checked if re.fullmatch(r"\d+([a-z]|_\d+)?", x)})[:2000]
+    save_state(pid, st)
+    return {"ok": True, "checked": st["checked"]}
+
+
 class SubtitlesReq(BaseModel):
     edits: dict[int, str | None]   # {idx: ข้อความ | None} — ใช้กับ "ใช้คำที่ AI แก้ทุกจุด" และเลิกทำ
 

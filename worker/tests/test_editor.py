@@ -346,3 +346,10 @@ def test_accept_all_subtitle_suggestions_and_undo(noscript, monkeypatch):
 def test_clean_overrides_accepts_part_ids():
     assert s.clean_overrides({"3": "full", "15b": "drop", "15c": "keep", "15d": "full",
                               "x": "drop", "4": "maybe"}) == {"3": "full", "15b": "drop", "15c": "keep"}
+
+
+def test_checked_segments_saved(project):
+    c = TestClient(s.app)
+    r = c.put(f"/api/projects/{PID}/checked", json={"checked": ["15b", "7", "7", "bad id", "3_27"]})
+    assert r.json()["checked"] == ["15b", "3_27", "7"]
+    assert c.get(f"/api/projects/{PID}").json()["state"]["checked"] == ["15b", "3_27", "7"]

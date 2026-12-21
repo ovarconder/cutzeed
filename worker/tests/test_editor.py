@@ -222,3 +222,24 @@ def test_unsure_subtitle_fix_is_a_suggestion(noscript, monkeypatch):
     assert a["llm"]["n_suggest"] >= 1
     r = c.put(f"/api/projects/{PID}/subtitle", json={"idx": 3, "text": ch3["sub_suggest"]}).json()
     assert r["chunk"]["sub_src"] == "user" and r["chunk"]["text_fixed"] == ch3["sub_suggest"]
+
+
+def test_mobile_page_and_core_js_served(project):
+    c = TestClient(s.app)
+    r = c.get("/m")
+    assert r.status_code == 200 and "รอเลือก" in r.text and "/core.js" in r.text
+    js = c.get("/core.js")
+    assert js.status_code == 200 and "intervals(" in js.text
+    assert 'location.replace("/m")' in c.get("/").text        # จอเล็กเปิดหน้าคอม → ไปหน้ามือถือ
+
+
+def test_create_project_keeps_context(tmp_path, monkeypatch):
+    """มือถือถามชื่อร้านตั้งแต่ตอนอัปโหลด → เก็บเป็นบริบทให้ AI แก้ซับ"""
+    monkeypatch.setattr(s, "DATA", str(tmp_path))
+    monkeypatch.setattr(s, "JOBS", {})
+    (tmp_path / "projects").mkdir()
+    monkeypatch.setattr(s, "start_job", lambda pid, retranscribe=False: None)
+    monkeypatch.setattr(s, "has_video", lambda p: False)
+    r = TestClient(s.app).post("/api/projects", files={"media": ("clip.m4a", b"x", "audio/mp4")},
+                               data={"script": "", "context": " ร้านกะเพรานายหมู "})
+    assert s.load_state(r.json()["id"])["context"] == "ร้านกะเพรานายหมู"

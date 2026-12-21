@@ -281,6 +281,18 @@ def index():
         return f.read()
 
 
+@app.get("/m", response_class=HTMLResponse)
+def mobile():
+    """หน้าแก้ไขแบบมือถือ (จอแนวตั้ง กดด้วยนิ้ว)"""
+    with open(os.path.join(HERE, "mobile.html"), encoding="utf-8") as f:
+        return f.read()
+
+
+@app.get("/core.js")
+def core_js():
+    return FileResponse(os.path.join(HERE, "core.js"), media_type="text/javascript")
+
+
 @app.get("/api/projects")
 def list_projects():
     root = os.path.join(DATA, "projects")
@@ -297,7 +309,8 @@ def list_projects():
 
 
 @app.post("/api/projects")
-def create_project(media: UploadFile = File(...), script: str = Form("")):
+def create_project(media: UploadFile = File(...), script: str = Form(""), context: str = Form("")):
+    """context: ชื่อร้าน/สินค้า/เมนู (ช่วยให้ AI แก้ซับสะกดถูก — ถามตั้งแต่ตอนอัปโหลด)"""
     pid = uuid.uuid4().hex[:12]
     d = os.path.join(DATA, "projects", pid)
     os.makedirs(os.path.join(d, "exports"))
@@ -308,7 +321,8 @@ def create_project(media: UploadFile = File(...), script: str = Form("")):
     mp = os.path.join(d, fname)
     st = {"id": pid, "name": os.path.splitext(media.filename or "untitled")[0],
           "created": time.time(), "media_file": fname, "has_video": has_video(mp),
-          "script": script, "params": asdict(Params()), "overrides": {},
+          "script": script, "context": context.strip()[:4000],
+          "params": asdict(Params()), "overrides": {},
           "status": "new", "error": None}
     with open(os.path.join(d, "state.json"), "w", encoding="utf-8") as f:
         json.dump(st, f, ensure_ascii=False, indent=1)
@@ -570,16 +584,35 @@ def main():
     ap.add_argument("--backend", choices=["auto", "mlx", "faster"], default="auto")
     ap.add_argument("--model", default=None)
     ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--lan", action="store_true",
+                    help="ให้โทรศัพท์ใน Wi-Fi เดียวกันเปิดได้ (ไม่มีรหัสผ่าน — ใช้ใน Wi-Fi บ้าน/ร้านเท่านั้น)")
     args = ap.parse_args()
     load_dotenv(find_dotenv(usecwd=True))     # ANTHROPIC_API_KEY / LLM_MODEL จาก .env
     DATA, BACKEND, MODEL = os.path.expanduser(args.data), args.backend, args.model
     os.makedirs(os.path.join(DATA, "projects"), exist_ok=True)
     url = f"http://localhost:{args.port}"
     print(f"CutZeed Editor → {url}   (โปรเจกต์เก็บที่ {DATA})")
+    host = "0.0.0.0" if args.lan else "127.0.0.1"
+    if args.lan:
+        print(f"เปิดบนโทรศัพท์ (Wi-Fi เดียวกัน): http://{lan_ip()}:{args.port}/m")
+        print("⚠ ใครก็ได้ใน Wi-Fi นี้เปิดได้ (ไม่มีรหัสผ่าน) — อย่าใช้ใน Wi-Fi สาธารณะ")
     if not args.no_browser:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
     import uvicorn
-    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+    uvicorn.run(app, host=host, port=args.port, log_level="warning")
+
+
+def lan_ip() -> str:
+    """IP ของเครื่องในวง Wi-Fi (ไม่ได้ส่งข้อมูลออกไปจริง — UDP connect แค่ให้ระบบเลือก interface)"""
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
 
 
 if __name__ == "__main__":

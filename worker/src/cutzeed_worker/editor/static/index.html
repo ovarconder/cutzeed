@@ -5,6 +5,11 @@
 <title>CutZeed Editor</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E✂%3C/text%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+// จอเล็ก (มือถือ) → หน้าแบบมือถือ (เปิดหน้าคอมได้ด้วย ?desktop)
+if (matchMedia("(max-width: 760px)").matches && !location.search.includes("desktop")) location.replace("/m");
+</script>
+<script src="/core.js"></script>
 <style>
 :root{
   --bg:#0f1012; --panel:#17181b; --panel2:#1e2024; --line:#2a2c31; --text:#e8e8ea; --dim:#8b8d94; --faint:#5a5c63;
@@ -325,25 +330,10 @@ const api = async (url, opt={}) => {
 const jpost = (url, body, method="POST") => api(url, {method, headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
 let toastT; function toast(msg, ms=3500){ const t=$("toast"); t.innerHTML=msg; t.style.display="block"; clearTimeout(toastT); if(ms) toastT=setTimeout(()=>t.style.display="none", ms); }
 function closeModal(id){ $(id).classList.remove("show"); }
-const isKept = c => ["keep", "full"].includes(overrides[c.idx] || c.action);
+const isKept = c => CZ.isKept(c, overrides);
 
-// ---------- intervals (logic เดียวกับ build_intervals ใน python) ----------
-function computeIntervals(){
-  if (!A) return [];
-  // ช่วงที่ตัดกลางท่อน (inner_cuts) แบ่งท่อนเป็นชิ้น — ไม่เผื่อ pad เข้าไปในช่วงที่ตัด
-  // override "full" = ดึงส่วนที่ระบบตัดกลับ → ทั้งท่อน
-  const pieces = c => { const full = overrides[c.idx] === "full"; const b = [c.keep_start];
-    if (!full) (c.inner_cuts||[]).forEach(([s,e]) => b.push(s, e)); b.push(full ? c.full_end : c.keep_end);
-    const out = []; for (let i=0; i<b.length; i+=2) out.push([b[i], b[i+1], c.idx]); return out; };
-  const iv = A.chunks.filter(isKept).flatMap(pieces).filter(x=>x[1]>x[0]).sort((a,b)=>a[0]-b[0]);
-  const out = [], mp = state.params.max_pause;
-  for (const [s,e,idx] of iv){
-    const last = out[out.length-1];
-    if (last && (s <= last[1] || (idx === last[2]+1 && s - last[1] <= mp))) { last[1] = Math.max(last[1], e); last[2] = idx; }
-    else out.push([s,e,idx]);
-  }
-  return out.map(([s,e])=>[+s.toFixed(3), +e.toFixed(3)]);
-}
+// ---------- intervals (core.js — logic เดียวกับ build_intervals ใน python) ----------
+function computeIntervals(){ return A ? CZ.intervals(A.chunks, overrides, state.params.max_pause) : []; }
 const editedLen = () => intervals.reduce((a,[s,e])=>a+e-s, 0);
 function editedTime(t){ let acc=0; for (const [s,e] of intervals){ if (t>=e) acc+=e-s; else { if (t>s) acc+=t-s; break; } } return acc; }
 

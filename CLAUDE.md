@@ -33,6 +33,7 @@ LINE OA ──► LIFF/เว็บ (Next.js บน Vercel, LINE Login)
 CLAUDE.md                 ไฟล์นี้
 docs/ROADMAP.md           แผนทุกเฟส + สถานะ
 docs/PHASE1_CUT.md        spec เฟส 1 (ตัดเทคเสีย)
+docs/DEVLOG.md            บันทึกการพัฒนา (ทำอะไร/เจอปัญหา/สำเร็จ) — เพิ่มต่อท้ายทุกช่วงงาน ใช้ทำ content
 worker/
   pyproject.toml          จัดการด้วย uv
   src/cutzeed_worker/

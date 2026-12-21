@@ -24,12 +24,16 @@ def prepare_chunk(c: Chunk, script: Script | None = None):
     c.speech_start, c.speech_end = c.start, c.end
     # Whisper หั่นคำอังกฤษ/ตัวเลขเป็นชิ้น (" Cons","ci","encia") → รวมกลับเป็นคำเดียว
     merged = []
-    for ws, we, w in c.words:
+    for t in c.words:
+        ws, we, w = t[:3]
+        p = t[3] if len(t) > 3 else None
         if (merged and not w.startswith(" ") and re.match(r"[A-Za-z0-9,.']", w)
                 and re.search(r"[A-Za-z0-9,.']$", merged[-1][2])):
-            merged[-1] = [merged[-1][0], we, merged[-1][2] + w]
+            last = merged[-1]
+            merged[-1] = [last[0], we, last[2] + w,
+                          None if p is None or last[3] is None else min(p, last[3])]
         else:
-            merged.append([ws, we, w])
+            merged.append([ws, we, w, p])
     # Whisper ส่งภาษาไทยมาเป็นเศษตัวอักษร → รวมเป็นคำ (จุดตัดกลางท่อน/ตัด filler ต้องลงที่รอยต่อคำ)
     words = [w for w in group_words(merged) if n(w[2])]
     if words:
@@ -45,7 +49,7 @@ def prepare_chunk(c: Chunk, script: Script | None = None):
         # เวลารายตัวอักษรคิดจากเศษของ Whisper (ละเอียดกว่าเฉลี่ยทั้งคำ) เฉพาะเศษที่อยู่ในช่วงคำที่เก็บ
         t0, t1 = (words[lo][0], words[hi - 1][1]) if lo < hi else (0.0, -1.0)  # ว่าง = มีแต่ filler
         chars, times = [], []
-        for ws, we, w in merged:
+        for ws, we, w, _ in merged:
             wn = n(w)
             if not wn or not (t0 - 1e-3 <= (ws + we) / 2 <= t1 + 1e-3):
                 continue
@@ -53,10 +57,11 @@ def prepare_chunk(c: Chunk, script: Script | None = None):
                 chars.append(ch)
                 times.append(ws + (we - ws) * k / max(1, len(wn)))
         c.norm_text, c.char_times = "".join(chars), times
-        c.norm_words = [(ws, we, n(w)) for ws, we, w in words[lo:hi]]
-        c.raw_words = [w for _, _, w in words[lo:hi]]
+        c.norm_words = [(ws, we, n(w)) for ws, we, w, _ in words[lo:hi]]
+        c.raw_words = [w for _, _, w, _ in words[lo:hi]]
+        c.word_conf = [p for *_, p in words[lo:hi]]
     else:
-        c.norm_words, c.raw_words = [], []
+        c.norm_words, c.raw_words, c.word_conf = [], [], []
         c.norm_text = "" if n(c.text) in FILLERS else n(c.text)
         k = max(1, len(c.norm_text))
         c.char_times = [c.start + (c.end - c.start) * i / k for i in range(len(c.norm_text))]

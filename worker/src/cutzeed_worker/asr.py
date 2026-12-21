@@ -35,7 +35,8 @@ class Transcriber:
         log(f"[whisper] backend={self.backend} model={self.model}")
 
     def __call__(self, audio: np.ndarray) -> tuple[str, list]:
-        """คืน (text, [[start, end, word], ...]) เวลาเทียบกับต้นท่อน"""
+        """คืน (text, [[start, end, word, probability], ...]) เวลาเทียบกับต้นท่อน
+        probability = ความมั่นใจของ Whisper ต่อเศษคำนั้น (0–1) ใช้หาคำที่น่าจะฟังผิด"""
         words = []
         if self.backend == "mlx":
             res = self._mlx.transcribe(audio, path_or_hf_repo=self.model, language="th",
@@ -44,7 +45,8 @@ class Transcriber:
             text = res.get("text", "")
             for seg in res.get("segments", []):
                 for w in seg.get("words", []) or []:
-                    words.append([float(w["start"]), float(w["end"]), w["word"]])
+                    words.append([float(w["start"]), float(w["end"]), w["word"],
+                                  round(float(w.get("probability", 1.0)), 3)])
         else:
             segs, _ = self._fw.transcribe(audio, language="th", word_timestamps=True,
                                           condition_on_previous_text=False, beam_size=5)
@@ -52,7 +54,8 @@ class Transcriber:
             for seg in segs:
                 parts.append(seg.text)
                 for w in seg.words or []:
-                    words.append([float(w.start), float(w.end), w.word])
+                    words.append([float(w.start), float(w.end), w.word,
+                                  round(float(getattr(w, "probability", 1.0)), 3)])
             text = "".join(parts)
         return text.strip(), words
 
@@ -65,7 +68,7 @@ def transcribe_chunks(audio: np.ndarray, speech, transcriber, progress=None,
         a = audio[max(0, int(s * SR) - pad): min(len(audio), int(e * SR) + pad)]
         offset = max(0.0, s - 0.1)
         text, words = transcriber(a)
-        words = [[round(ws + offset, 3), round(we + offset, 3), w] for ws, we, w in words]
+        words = [[round(w[0] + offset, 3), round(w[1] + offset, 3), *w[2:]] for w in words]
         log(f"  #{i:03d} {s:7.2f}-{e:7.2f}  {text}")
         chunks.append(Chunk(i, round(s, 3), round(e, 3), text, words))
         if progress:

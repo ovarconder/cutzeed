@@ -7,6 +7,7 @@ import os
 from dataclasses import dataclass
 
 from .audio import SR, detect_speech, load_audio, probe_media
+from .doubt import chunk_words
 from .fcpxml import build_fcpxml
 from .asr import transcribe_chunks
 from .chunk import Chunk
@@ -15,7 +16,7 @@ from .parts import part_cut_plan
 from .script import Script
 from .subtitles import merge_subtitles, wrap_subtitles
 from .takes import coverage_warnings, prepare_chunk, select_takes
-from .timing import build_intervals, durations_text, kept_text, srt_text, timing_map
+from .timing import build_intervals, durations_text, kept_text, kept_words, srt_text, timing_map
 
 CACHE_VERSION = 1
 
@@ -115,6 +116,7 @@ def analyze(chunks: list[Chunk], duration: float, script_text: str, params: Para
 
     out = []
     for c in chunks:
+        words = chunk_words(c, kept_words(c) if c.idx in keep_idx else [False] * len(c.norm_words))
         ks = max(0.0, c.speech_start - params.pad)
         ke = min(duration, c.keep_end() + params.pad)
         out.append({"idx": c.idx, "start": c.start, "end": c.end, "text": c.text,
@@ -128,7 +130,12 @@ def analyze(chunks: list[Chunk], duration: float, script_text: str, params: Para
                     "keep_start": round(ks, 3), "keep_end": round(ke, 3),
                     "full_end": round(min(duration, c.speech_end + params.pad), 3),
                     "removed": cut_info[c.idx],
-                    "parts": [{**p.to_dict(), "state": ov.get(p.id) or p.state} for p in c.parts]})
+                    "parts": [{**p.to_dict(), "state": ov.get(p.id) or p.state,
+                               "doubt": max([w["doubt"] for w in words
+                                             if p.start <= (w["s"] + w["e"]) / 2 < p.end] or [0])}
+                              for p in c.parts],
+                    # คำทีละคำ + ความน่าสงสัย (ความมั่นใจของตัวถอดเสียง) — ให้หน้าเว็บเน้นจุดที่ควรดู
+                    "words": words})
     return {"duration": duration, "chunks": out, "intervals": intervals, "timing": timing,
             "warnings": warns, "sentences": script.sentences, "has_script": bool(script),
             "kept_seconds": round(sum(e - s for s, e in intervals), 2)}

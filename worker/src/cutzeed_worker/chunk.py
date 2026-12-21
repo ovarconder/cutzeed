@@ -11,7 +11,7 @@ class Chunk:
     start: float            # เวลาเริ่ม/จบ จาก silencedetect (วินาที, absolute)
     end: float
     text: str = ""
-    words: list = field(default_factory=list)   # [[start, end, word], ...] absolute
+    words: list = field(default_factory=list)   # [[start, end, word, prob], ...] absolute (transcript เก่าไม่มี prob)
 
     # ผลวิเคราะห์ (คำนวณใหม่ทุกครั้งที่ analyze)
     norm_text: str = ""
@@ -29,6 +29,7 @@ class Chunk:
     sure: bool = True             # ระบบมั่นใจในการตัดสินท่อนนี้ไหม (ไม่ชัวร์ → ให้ผู้ใช้เลือก)
     suggest: str | None = None    # ไม่ชัวร์: ทางเลือกที่ระบบเอนไปทาง ("drop" = อาจต้องตัด) — action ยังเป็น keep ไว้ก่อน
     raw_words: list = field(default_factory=list)   # คำเดิมจาก Whisper คู่กับ norm_words
+    word_conf: list = field(default_factory=list)   # ความมั่นใจของ Whisper ต่อคำ (0–1 / None) คู่กับ norm_words
     parts: list = field(default_factory=list)       # ช่วงย่อย (parts.Part) — [] = ทั้งท่อนเป็นช่วงเดียว
 
     def reset(self):

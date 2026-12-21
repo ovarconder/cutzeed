@@ -82,7 +82,11 @@ def test_group_words_from_whisper_pieces():
     from cutzeed_worker.words import group_words
     toks = [[0.0, 0.1, "เล"], [0.1, 0.2, "ื่"], [0.2, 0.3, "อน"],
             [0.3, 0.4, "ฟ"], [0.4, 0.5, "ี"], [0.5, 0.6, "ด"]]
-    assert group_words(toks) == [[0.0, 0.3, "เลื่อน"], [0.3, 0.6, "ฟีด"]]
+    assert group_words(toks) == [[0.0, 0.3, "เลื่อน", None], [0.3, 0.6, "ฟีด", None]]
+    # มีความมั่นใจรายเศษ → คำใช้ค่าต่ำสุดของเศษที่ประกอบกัน
+    probs = [0.9, 0.4, 0.8, 0.95, 0.9, 0.99]
+    toks = [t + [p] for t, p in zip(toks, probs)]
+    assert [w[3] for w in group_words(toks)] == [0.4, 0.9]
 
 
 def test_restart_with_whisper_pieces():

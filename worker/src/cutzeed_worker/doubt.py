@@ -32,3 +32,20 @@ def chunk_words(c: Chunk, kept: list[bool] | None = None) -> list[dict]:
         out.append({"w": raw, "s": round(s, 3), "e": round(e, 3), "p": p,
                     "doubt": doubt_level(p), "kept": True if kept is None else kept[i]})
     return out
+
+
+# ── ข้อความหลอน (Whisper เดาคำซ้ำวนตอนเจอเสียงเบา/เสียงรบกวน เช่น "รับความรับความ...") ──
+# ไม่ดูว่าคำอะไร ดูแค่ 2 อย่างที่คำพูดจริงทำไม่ได้:
+MAX_COMPRESSION = 2.4    # ข้อความซ้ำวนจนบีบอัดได้มาก (เกณฑ์เดียวกับที่ Whisper ใช้เอง)
+MAX_CHARS_PER_SEC = 40   # คนไทยพูดเร็วสุดราว 15–20 ตัวอักษร/วินาที
+
+
+def looks_hallucinated(text: str, seconds: float) -> bool:
+    import zlib
+    t = "".join(text.split())
+    if len(t) < 15:
+        return False
+    raw = t.encode("utf-8")
+    if len(raw) / len(zlib.compress(raw)) > MAX_COMPRESSION:
+        return True
+    return len(t) / max(seconds, 0.05) > MAX_CHARS_PER_SEC

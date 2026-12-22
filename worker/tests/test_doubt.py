@@ -26,3 +26,17 @@ def test_old_transcript_without_confidence():
     res = analyze([c], 3.0, "", Params(), decisions=[])
     assert {x["doubt"] for x in res["chunks"][0]["words"]} == {0}
     assert {x["p"] for x in res["chunks"][0]["words"]} == {None}
+
+
+def test_hallucinated_text_becomes_silent_chunk():
+    """Whisper หลอนคำซ้ำวน / ข้อความยาวเกินพูดทัน → ท่อนไม่มีคำพูด (ข้อความสมมติ)"""
+    from cutzeed_worker.chunk import Chunk
+    from cutzeed_worker.doubt import looks_hallucinated
+    loop = "ขอบคุณ" * 30
+    assert looks_hallucinated(loop, 5.0)                          # ซ้ำวน
+    assert looks_hallucinated("ร้านเปิดทุกวันส่งฟรีถึงบ้านเลยนะคะ", 0.3)   # 30 ตัวอักษรใน 0.3 วิ
+    assert not looks_hallucinated("ร้านเปิดทุกวันส่งฟรีถึงบ้านเลยนะคะ", 2.5)
+    assert not looks_hallucinated("ค่ะ ค่ะ", 0.1)                  # สั้นเกินจะตัดสิน
+    c = Chunk.from_cache({"idx": 0, "start": 1.0, "end": 1.2, "text": loop,
+                          "words": [[1.0, 1.1, "ขอบ"], [1.1, 1.2, "คุณ"]]})
+    assert c.text == "" and c.words == []

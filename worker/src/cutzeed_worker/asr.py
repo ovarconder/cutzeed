@@ -70,7 +70,7 @@ def transcribe_chunks(audio: np.ndarray, speech, transcriber, progress=None,
         text, words = transcriber(a)
         words = [[round(w[0] + offset, 3), round(w[1] + offset, 3), *w[2:]] for w in words]
         log(f"  #{i:03d} {s:7.2f}-{e:7.2f}  {text}")
-        chunks.append(Chunk(i, round(s, 3), round(e, 3), text, words))
+        chunks.append(Chunk.clean(i, round(s, 3), round(e, 3), text, words))
         if progress:
             progress(i + 1, len(speech), text)
     return chunks

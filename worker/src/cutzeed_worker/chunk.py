@@ -48,4 +48,12 @@ class Chunk:
 
     @classmethod
     def from_cache(cls, d: dict) -> "Chunk":
-        return cls(d["idx"], d["start"], d["end"], d.get("text", ""), d.get("words", []))
+        return cls.clean(d["idx"], d["start"], d["end"], d.get("text", ""), d.get("words", []))
+
+    @classmethod
+    def clean(cls, idx, start, end, text, words) -> "Chunk":
+        """ข้อความหลอนของ Whisper (ซ้ำวน/ยาวเกินพูดทัน) → ถือเป็นท่อนไม่มีคำพูด"""
+        from .doubt import looks_hallucinated
+        if looks_hallucinated(text, end - start):
+            text, words = "", []
+        return cls(idx, start, end, text, words)

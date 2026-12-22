@@ -118,9 +118,17 @@ video{display:block;width:100%;max-height:40vh;background:#000}
 #ed .tl,#ed .wrap,#fineBar{display:none}
 #ed[data-v=fine] .tl,#ed[data-v=fine] .wrap{display:block}
 #ed[data-v=fine] #fineBar{display:flex}
+#ed[data-v=list] .stage,#ed[data-v=list] .ctrl,#ed[data-v=list] .sum,#ed[data-v=list] footer,
 #ed[data-v=fine] #guide,#ed[data-v=q] .ctrl,#ed[data-v=q] .sum,#ed[data-v=q] footer,#ed[data-v=done] .sum{display:none}
 #ed[data-v=q] video,#ed[data-v=done] video{max-height:30vh}
-body[data-v=q] #toast{bottom:auto;top:84px}   /* หน้าคำถาม: แจ้งเตือนอยู่ด้านบน ไม่ทับปุ่มคำตอบ */
+body[data-v=q] #toast{bottom:auto;top:84px}
+.guide .gtop .pos{background:transparent;border-color:transparent;color:var(--dim);padding:8px 6px;font-size:15px}
+.guide .gtop .nxt{background:transparent;border-color:transparent;color:var(--text);padding:8px 6px 8px 14px;font-weight:500}
+.guide .spot{width:100%;display:grid;grid-template-columns:32px 1fr;gap:4px 10px;text-align:left;padding:14px 16px;margin-top:10px;line-height:1.5}
+.guide .spot .n{color:var(--meta);font-variant-numeric:tabular-nums}
+.guide .spot .st{grid-column:2;font-size:14px;color:var(--meta)}
+.guide .spot .st.ok{color:var(--ok);font-weight:500}
+.guide .spot.cur{border:2px solid var(--accent)}   /* หน้าคำถาม: แจ้งเตือนอยู่ด้านบน ไม่ทับปุ่มคำตอบ */
 #fineBar{align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line)}
 .back{background:transparent;border-color:transparent;color:var(--text);padding:8px 14px 8px 6px;font-weight:500}
 .guide{padding:16px 20px calc(48px + var(--safe-b))}
@@ -695,7 +703,7 @@ function go(v, i = 0){ history.pushState({v, i}, ""); show({v, i}); }
 function show(st){
   const prev = view === "q" ? Q[qi] : null;
   view = st.v; qi = st.i || 0; qEdit = false;
-  if ((view === "q" || view === "done") && !Q.length) view = "home";   // โหลดหน้าใหม่กลางทาง → เริ่มที่สรุป
+  if (["q", "done", "list"].includes(view) && !Q.length) view = "home";   // โหลดหน้าใหม่กลางทาง → เริ่มที่สรุป
   $("ed").dataset.v = document.body.dataset.v = view;
   const same = prev && view === "q" && Q[qi] && Q[qi].idx === prev.idx;   // ยังเป็นประโยคเดิม → ไม่เล่นซ้ำ
   if (!same) { rangeEnd = null; player.pause(); }
@@ -760,15 +768,20 @@ function renderGuide(){
     g.innerHTML = `<div class="gtop"><button class="back" id="gBack">‹ ย้อนกลับ</button></div>
       <div class="big2">เรียบร้อยแล้ว ✓</div>
       <p class="home">คลิปยาว <b class="num">${CZ.fmt(len)}</b> <span class="meta">(จากเดิม ${CZ.fmt(A.duration)})</span></p>
-      <button class="again" id="gWatch">▶ ดูคลิปที่ตัดแล้ว ตั้งแต่ต้น</button>`;
+      <button class="again" id="gWatch">▶ ดูคลิปที่ตัดแล้ว ตั้งแต่ต้น</button>
+      <button class="again" id="gList">ดูคำตอบทุกจุด / แก้คำตอบ</button>`;
+    $("gList").onclick = () => go("list", Q.length - 1);
     $("gBack").onclick = () => history.back();
     $("gWatch").onclick = () => { setPreview(true); player.currentTime = intervals.length ? intervals[0][0] : 0; player.play().catch(() => {}); scrollTo({top: 0, behavior: "smooth"}); };
     return;
   }
+  if (view === "list") return renderSpotList(g);
   if (view !== "q") { g.innerHTML = ""; return; }
   const q = Q[qi], x = q && qSeg(q), c = q && qChunk(q);
   const pos = spots(Q.slice(0, qi + 1)), all = spots(Q);
-  const top = `<div class="gtop"><button class="back" id="gBack">‹ ย้อนกลับ</button><span class="meta num">จุดที่ ${pos} จาก ${all}</span></div>
+  const top = `<div class="gtop"><button class="back" id="gBack">‹ ย้อนกลับ</button>
+    <button class="pos num" id="gPos" aria-label="ดูทุกจุด">จุดที่ ${pos} จาก ${all} ▾</button>
+    <button class="nxt" id="gNext">${qAnswer(q) ? "ถัดไป ›" : "ข้าม ›"}</button></div>
     <div class="gbar"><i style="width:${pos / all * 100}%"></i></div>`;
   if (!relevant(q)){
     g.innerHTML = top + `<div class="gq">ข้อนี้ไม่ต้องตอบแล้ว</div><p class="note">คุณตัดประโยคนี้ออกไปแล้ว</p>
@@ -797,6 +810,8 @@ function renderGuide(){
           ${opt("gOwn", pick === "own" ? `✎ ${CZ.esc(st)}` : "✎ พิมพ์เอง", {picked: pick === "own"})}</div>`}`;
   }
   $("gBack").onclick = () => history.back();
+  $("gPos").onclick = () => go("list", qi);
+  $("gNext").onclick = goNext;
   const on = (id, f) => { if ($(id)) $(id).onclick = f; };
   on("gSkip", goNext);
   on("gPlay", playQ);
@@ -816,6 +831,38 @@ function renderGuide(){
     Q.forEach(o => { if (o.idx === c.idx && o.k !== "cut") o.skip = true; });   // แก้ซับประโยคนี้แล้ว → ไม่ต้องถามซับซ้ำ
     goNext();
   });
+}
+// คำตอบของข้อนี้ (ข้อความสั้นๆ) หรือ null ถ้ายังไม่ได้ตอบ
+function qAnswer(q){
+  const x = q && qSeg(q), c = q && qChunk(q); if (!x || !c) return null;
+  if (q.k === "cut"){
+    const cur = q.whole ? ov[c.idx] : ov[x.p.id];
+    if (cur === "drop") return "✂ ตัดออก";
+    if (cur === "keep") return (subText(c) || "") !== q.orig ? `เก็บไว้ · ซับ: ${subText(c)}` : "เก็บไว้";
+    return null;
+  }
+  if (q.skip && q.k !== "cut") return null;
+  return q.done || checked.has(q.id) ? `ซับ: ${subText(c) || ""}` : null;
+}
+// รายการทุกจุด: เห็นว่าตอบอะไรไปแล้ว แตะเพื่อกลับไปดู/แก้
+function renderSpotList(g){
+  const seen = new Map();
+  Q.forEach((q, i) => { if (!seen.has(q.idx)) seen.set(q.idx, i); });
+  const curIdx = Q[qi] && Q[qi].idx;
+  g.innerHTML = `<div class="gtop"><button class="back" id="gBack">‹ ย้อนกลับ</button></div>
+    <div class="gq">ทุกจุดที่ให้ช่วยดู</div><p class="note" style="margin:0">แตะจุดไหนก็ได้ เพื่อฟังอีกครั้งหรือเปลี่ยนคำตอบ</p>` +
+    [...seen].map(([idx, i], n) => {
+      const qs = Q.filter(q => q.idx === idx), c = qChunk(Q[i]);
+      const ans = qs.map(qAnswer).filter(Boolean)[0];
+      const gone = !isKept(c) && qs.every(q => q.k !== "cut");
+      return `<button class="spot${idx === curIdx ? " cur" : ""}" data-jump="${i}"><span class="n">${n + 1}</span>
+        <span>${CZ.esc(qs.length && Q[i].k === "cut" && !Q[i].whole ? qSeg(Q[i]).text : (c.text || "…"))}</span>
+        <span class="st${ans ? " ok" : ""}">${ans ? "✓ " + CZ.esc(ans) : gone ? "ตัดออกไปแล้ว" : "ยังไม่ได้ดู"}</span></button>`;
+    }).join("") +
+    `<button class="again" id="gDone" style="margin-top:20px">ไปหน้าบันทึกคลิป ›</button>`;
+  $("gBack").onclick = () => history.back();
+  $("gDone").onclick = () => go("done");
+  g.querySelectorAll("[data-jump]").forEach(b => b.onclick = () => go("q", +b.dataset.jump));
 }
 // "ถูกแล้ว/ใช้แบบเดิม": ต้องบันทึกถ้ามีข้อเสนอค้างอยู่ หรือเคยเลือกอย่างอื่นไว้ (ย้อนกลับมาเปลี่ยนใจ)
 const sugg_or_changed = (q, c) => q.k === "sub" || (subText(c) || "") !== q.orig;

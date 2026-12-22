@@ -363,7 +363,8 @@ def test_shop_learns_from_subtitle_edits_for_next_clip(noscript, monkeypatch):
     chunks = s.get_loaded_chunks(PID, s.load_state(PID))[0]
     ch = next(x for x in chunks if len(x.text) > 20)
     wrong = next(t for t in _tokens(ch.text) if len(t) >= 3)
-    c.put(f"/api/projects/{PID}/subtitle", json={"idx": ch.idx, "text": ch.text.replace(wrong, "คำทดสอบ", 1)})
+    r = c.put(f"/api/projects/{PID}/subtitle", json={"idx": ch.idx, "text": ch.text.replace(wrong, "คำทดสอบ", 1)})
+    assert r.json()["learned"] == [[wrong, "คำทดสอบ"]]         # หน้าเว็บบอกร้านว่าจำอะไรไว้
     assert s.load_state(PID)["learned"][str(ch.idx)] == [[wrong, "คำทดสอบ"]]
     assert c.get("/api/memory").json()["memory"] == [{"from": wrong, "to": "คำทดสอบ", "n": 1}]
 
@@ -396,3 +397,21 @@ def test_shop_learns_from_subtitle_edits_for_next_clip(noscript, monkeypatch):
     st.pop("learned")
     s.save_state(PID, st)
     assert c.get("/api/memory").json()["memory"] == [{"from": wrong, "to": "คำทดสอบ", "n": 1}]
+    # แก้ท่อนอื่นเพิ่ม → คู่คำเดิมยังอยู่
+    other = next(x for x in chunks if len(x.text) > 20 and x.idx != ch.idx)
+    w2 = next(t for t in _tokens(other.text) if len(t) >= 3)
+    c.put(f"/api/projects/{PID}/subtitle", json={"idx": other.idx, "text": other.text.replace(w2, "คำที่สอง", 1)})
+    assert {m["to"] for m in c.get("/api/memory").json()["memory"]} == {"คำทดสอบ", "คำที่สอง"}
+
+
+def test_learning_ignores_what_ai_already_fixed(noscript, monkeypatch):
+    """จำเฉพาะคำที่ร้านแก้เอง — คำที่ AI แก้ไปแล้ว (ร้านเห็นเป็นซับอยู่แล้ว) ไม่ปนเข้ามาเป็นคู่คำยาวๆ"""
+    from cutzeed_worker.learn import _tokens
+    chunks = s.get_loaded_chunks(PID, s.load_state(PID))[0]
+    ch = next(x for x in chunks if len([t for t in _tokens(x.text) if len(t) >= 3]) >= 4)
+    toks = [t for t in _tokens(ch.text) if len(t) >= 3]
+    ai_text = ch.text.replace(toks[0], "คำเอไอ", 1)
+    monkeypatch.setattr(s, "cached_fixes", lambda *a, **k: [{"idx": ch.idx, "text": ai_text, "sure": True}])
+    c = TestClient(s.app)
+    r = c.put(f"/api/projects/{PID}/subtitle", json={"idx": ch.idx, "text": ai_text.replace(toks[-1], "คำร้าน", 1)})
+    assert r.json()["learned"] == [[toks[-1], "คำร้าน"]]

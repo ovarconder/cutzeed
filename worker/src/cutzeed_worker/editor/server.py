@@ -382,9 +382,10 @@ def learned_from_old_edits(pid: str, st: dict) -> dict:
     loaded = get_loaded_chunks(pid, st)
     if not loaded:
         return {}
-    tmp = {}
+    known = {c.idx for c in loaded[0]}
+    tmp = {**st, "learned": {}}
     learn_edits(tmp, loaded[0], {int(k): v for k, v in st["sub_edits"].items()
-                                  if k.isdigit() and any(c.idx == int(k) for c in loaded[0])})
+                                 if k.isdigit() and int(k) in known}, pid)
     return tmp["learned"]
 
 
@@ -398,12 +399,23 @@ def freeze_memory(pid: str, refresh: bool = False) -> str:
     return st["memory"]
 
 
-def learn_edits(st: dict, chunks: list, edits: dict[int, str | None]):
-    """ร้านแก้ซับ → จำคู่คำ (เทียบกับข้อความที่ถอดเสียงได้) · กลับไปใช้ของเดิม = ลืมคู่คำของท่อนนั้น"""
-    by_idx = {c.idx: c for c in chunks}
-    learned = dict(st.get("learned") or {})
+def system_subs(st: dict, chunks: list) -> dict[int, str]:
+    """ซับที่ระบบทำให้ (ถอดเสียง → AI แก้ที่ชัวร์ → แก้คำทั้งคลิป) ก่อนร้านแก้เอง = สิ่งที่ร้านเห็นก่อนแก้"""
+    context, memory = st.get("context") or "", st.get("memory") or ""
+    fixes = cached_fixes(chunks, context, st["_fix_path"], memory=memory) if st.get("_fix_path") else None
+    ai = split_fixes(chunks, fixes or [], context + "\n" + memory)[0]
+    subs = subtitle_texts(chunks, ai, None, load_words())
+    return {c.idx: subs.get(c.idx, c.text) for c in chunks}
+
+
+def learn_edits(st: dict, chunks: list, edits: dict[int, str | None], pid: str):
+    """ร้านแก้ซับ → จำคู่คำ (เทียบกับซับที่ระบบทำให้ = เฉพาะที่ร้านแก้เอง ไม่ปนกับที่ AI แก้ไปแล้ว)
+    กลับไปใช้ของเดิม = ลืมคู่คำของท่อนนั้น"""
+    base = system_subs({**st, "_fix_path": fix_path(pid)}, chunks)
+    # คลิปที่แก้ไว้ก่อนมีระบบจำคำ → เริ่มจากคู่คำของที่แก้ไว้เดิม (ไม่งั้นแก้เพิ่มครั้งเดียว ของเดิมหายหมด)
+    learned = dict(st["learned"]) if "learned" in st else learned_from_old_edits(pid, st)
     for idx, text in edits.items():
-        pairs = extract_pairs(by_idx[idx].text, text) if text else []
+        pairs = extract_pairs(base[idx], text) if text else []
         if pairs:
             learned[str(idx)] = pairs
         else:
@@ -632,11 +644,12 @@ def set_subtitle(pid: str, req: SubtitleReq):
     else:
         edits[str(req.idx)] = " ".join(req.text.split())[:500]
     st["sub_edits"] = edits
-    learn_edits(st, loaded[0], {req.idx: edits.get(str(req.idx))})
+    learn_edits(st, loaded[0], {req.idx: edits.get(str(req.idx))}, pid)
     save_state(pid, st)
     res = analysis_for(pid, st)
     return {"chunk": next(c for c in res["chunks"] if c["idx"] == req.idx),
-            "timing": res["timing"]}
+            "timing": res["timing"],
+            "learned": st["learned"].get(str(req.idx), [])}   # คู่คำที่จำจากการแก้ครั้งนี้ (หน้าเว็บบอกร้าน)
 
 
 class CheckedReq(BaseModel):
@@ -675,7 +688,7 @@ def set_subtitles(pid: str, req: SubtitlesReq):
         else:
             edits[str(idx)] = " ".join(text.split())[:500]
     st["sub_edits"] = edits
-    learn_edits(st, loaded[0], {i: edits.get(str(i)) for i in req.edits})
+    learn_edits(st, loaded[0], {i: edits.get(str(i)) for i in req.edits}, pid)
     save_state(pid, st)
     return get_project(pid)
 

@@ -968,7 +968,7 @@ async function reload(){
 // หลังแก้ซับบรรทัดเดียว: คำเดียวกันมีที่อื่นอีก → เสนอแก้ทุกจุด (กดเดียว)
 function offerAllWord(before, after, idx, msg){
   const w = changedWord(before, after), n = w ? countWord(w.from, idx) : 0;
-  toast(msg + (n ? `<div class="sub">คำว่า “${CZ.esc(w.from)}” ยังมีอีก ${n} จุด — เปลี่ยนเป็น “${CZ.esc(w.to)}” ทุกจุดไหม?</div>` : ""), n ? 8000 : 3500,
+  toast(msg + learnedNote() + (n ? `<div class="sub">คำว่า “${CZ.esc(w.from)}” ยังมีอีก ${n} จุด — เปลี่ยนเป็น “${CZ.esc(w.to)}” ทุกจุดไหม?</div>` : ""), n ? 8000 : 3500,
         n ? {label: `แก้ทุกจุด`, run: () => addWord(w.from, w.to)} : null);
 }
 
@@ -1014,7 +1014,9 @@ function renderSubs(){
           <span class="meta">${w.n ? ` · คลิปนี้ ${w.n} จุด` : ""}</span></span>
           <button data-wdel="${CZ.esc(w.from)}">เลิกแก้</button></div>`).join("") + `</div>` : ""}
     </div>
+    <div class="surface" id="memBox" style="margin-bottom:12px"></div>
     <p class="note">แตะบรรทัดไหนก็แก้ซับเองได้</p>${rows}`;
+  renderMemory();
   $("fixBtn").onclick = fixSubs;
   if ($("subAll")){
     const picked = () => [...box.querySelectorAll("[data-sug]:checked")].map(x => +x.dataset.sug);
@@ -1043,9 +1045,45 @@ function renderSubs(){
     if (row && editingIdx === -1) { editingIdx = +row.dataset.ed; renderSubs(); $("subIn").focus(); }
   };
 }
+// ระบบจำคำที่ร้านแก้ → คลิปหน้า AI แก้ให้เอง (learn.py)
+let lastLearned = [];
+const learnedNote = () => lastLearned.length
+  ? `<div class="sub">จำไว้แล้ว: ${lastLearned.map(([a, b]) => `“${CZ.esc(a)}” → “${CZ.esc(b)}”`).join(", ")} · คลิปหน้าระบบจะแก้ให้เอง</div>` : "";
+let memCache = null;     // วาดจากที่จำไว้ก่อน (ไม่กระพริบทุกครั้งที่หน้าวาดใหม่) แล้วค่อยถามเซิร์ฟเวอร์
+async function renderMemory(){
+  if (memCache) drawMemory(memCache);
+  let mem;
+  try { mem = (await api("/api/memory")).memory; } catch (e) { return; }
+  if (JSON.stringify(mem) !== JSON.stringify(memCache)) { memCache = mem; drawMemory(mem); }
+}
+function drawMemory(mem){
+  const box = $("memBox");
+  if (!box) return;
+  const manual = new Set((A.words || []).map(w => w.from));
+  mem = mem.filter(m => !manual.has(m.from));      // คำที่สั่ง "แก้ทั้งคลิป" มีปุ่มเลิกแก้อยู่แล้ว
+  box.innerHTML = `<h3 style="margin:0 0 4px;font-size:17px">คำที่ระบบจำไว้</h3>
+    <div class="note" style="margin-bottom:${mem.length ? 12 : 0}px">${mem.length
+      ? "จำจากที่คุณแก้ซับ คลิปถัดไประบบจะแก้คำเหล่านี้ให้เอง ถ้าคู่ไหนไม่ถูก กด “ลืมคำนี้”"
+      : "ยังไม่มี · พอคุณแก้คำผิดในซับ ระบบจะจำไว้ แล้วแก้ให้เองในคลิปถัดไป"}</div>
+    ${mem.length ? `<div class="wlist">` + mem.map(m => `<div class="w"><span>${CZ.esc(m.from)} → <b>${CZ.esc(m.to)}</b>
+      <span class="meta">${m.n > 1 ? ` · แก้มาแล้ว ${m.n} คลิป` : ""}</span></span>
+      <button data-forget="${CZ.esc(m.from)}">ลืมคำนี้</button></div>`).join("") + `</div>` : ""}`;
+  box.onclick = async e => {
+    const b = e.target.closest("[data-forget]");
+    if (!b) return;
+    const from = b.dataset.forget;
+    try {
+      memCache = (await jpost("/api/memory/forget", {from})).memory; drawMemory(memCache);
+      toast(`ลืม “${CZ.esc(from)}” แล้ว`, 5000, {label: "เลิกทำ",
+        run: () => jpost("/api/memory/restore", {from}).then(r => { memCache = r.memory; drawMemory(memCache); })
+          .catch(e => toast(sorry(e), 0))});
+    } catch (e) { toast(sorry(e), 0); }
+  };
+}
 async function saveSub(idx, text, fromEditor, quiet){
   try {
     const r = await jpost(`/api/projects/${pid}/subtitle`, {idx, text}, "PUT");
+    lastLearned = text ? r.learned || [] : [];
     A.chunks[A.chunks.findIndex(c => c.idx === idx)] = r.chunk; A.timing = r.timing;
     if (fromEditor) { editingIdx = -1; if (!quiet) toast("บันทึกซับแล้ว"); }
     render();

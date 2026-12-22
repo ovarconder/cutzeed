@@ -644,12 +644,14 @@ def set_subtitle(pid: str, req: SubtitleReq):
     else:
         edits[str(req.idx)] = " ".join(req.text.split())[:500]
     st["sub_edits"] = edits
+    before = (st.get("learned") or {}).get(str(req.idx), [])
     learn_edits(st, loaded[0], {req.idx: edits.get(str(req.idx))}, pid)
     save_state(pid, st)
     res = analysis_for(pid, st)
     return {"chunk": next(c for c in res["chunks"] if c["idx"] == req.idx),
             "timing": res["timing"],
-            "learned": st["learned"].get(str(req.idx), [])}   # คู่คำที่จำจากการแก้ครั้งนี้ (หน้าเว็บบอกร้าน)
+            # คู่คำที่เพิ่งจำจากการแก้ครั้งนี้ (หน้าเว็บบอกร้าน) — ไม่นับที่เคยจำจากประโยคนี้แล้ว
+            "learned": [p for p in st["learned"].get(str(req.idx), []) if p not in before]}
 
 
 class CheckedReq(BaseModel):

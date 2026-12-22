@@ -140,6 +140,31 @@ main{display:grid;grid-template-columns:minmax(300px,1fr) minmax(380px,1.5fr) 30
 #tlwrap{overflow-x:auto;overflow-y:hidden;position:relative}
 #tlcanvas{display:block;cursor:pointer}
 
+/* มือถือ/จอแคบ: คอลัมน์เดียว เลื่อนขึ้นลงอย่างเดียว (ไม่บานออกด้านข้าง)
+   ลำดับ: แถบบน → วิดีโอ (ติดบนจอ) → transcript → Smart Cuts → timeline */
+@media (max-width:860px){
+  html,body{height:auto}
+  #app{display:flex;flex-direction:column;height:auto;min-height:100vh}
+  header{flex-wrap:wrap;padding:10px 16px;gap:8px}
+  header .brand{flex:1 1 100%}
+  header select{flex:1 1 100%;min-width:0;max-width:none}
+  #status{flex:1 1 100%;order:9}
+  header .ghost{padding-left:6px;padding-right:6px}
+  header #exportBtn{flex:1 1 100%}
+  main{display:flex;flex-direction:column}
+  .col{border-right:0;border-bottom:1px solid var(--line)}
+  main .col:nth-child(2){order:-1;position:sticky;top:0;z-index:3;background:var(--bg)}
+  #stage{flex:none;height:28vh}
+  .transport{gap:6px;padding:8px 16px}
+  .transport>button{padding:8px 0;min-width:44px}
+  .transport .time{display:none}
+  .seg button{padding:8px 10px}
+  #transcript,#side{overflow:visible}
+  #transcript{padding:8px 6px}
+  .col-head .hint{display:none}
+  #tl{height:170px}
+}
+
 /* overlays */
 .overlay{position:fixed;inset:0;background:rgba(14,14,15,.45);display:none;align-items:center;justify-content:center;z-index:10}
 .overlay.show{display:flex}

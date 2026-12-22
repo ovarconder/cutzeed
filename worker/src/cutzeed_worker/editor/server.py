@@ -33,6 +33,7 @@ from ..audio import SR, has_video, load_audio, waveform_peaks
 from ..chunk import Chunk
 from ..llm import (LLMError, cached_decisions, cached_fixes, decide_takes, fix_subtitles,
                    friendly_error, model_name)
+from ..learn import extract_pairs, memory_hint, shop_memory
 from ..llm_fix import clean_words, split_fixes, subtitle_texts
 from ..parts import energy_db
 from ..pipeline import Params, analyze, get_chunks, write_fcpxml, write_timing_files
@@ -165,9 +166,11 @@ def auto_ai(pid: str, job: dict, log, stage):
     try:
         chunks = CHUNKS[pid][0]
         context = load_state(pid).get("context") or ""
+        memory = freeze_memory(pid)
         steps = (("ai_takes", "takes", lambda p: decide_takes(chunks, llm_path(pid), progress=p,
                                                                db=get_energy(pid))),
-                 ("ai_fix", "fix", lambda p: fix_subtitles(chunks, context, fix_path(pid), progress=p)))
+                 ("ai_fix", "fix", lambda p: fix_subtitles(chunks, context, fix_path(pid), progress=p,
+                                                           memory=memory)))
         for name, kind, run in steps:
             stage(name)
             try:
@@ -197,6 +200,7 @@ def _finish_job(pid: str, job: dict, result, error, retranscribe: bool, log):
             if retranscribe or st.get("status") != "ready":
                 st["overrides"] = {}
                 st["sub_edits"] = {}      # ท่อนถูกแบ่งใหม่ → เลขท่อนเดิมใช้ไม่ได้
+                st["learned"] = {}
             st["status"], st["error"] = "ready", None
         else:
             st["status"], st["error"] = "error", str(error)
@@ -329,6 +333,84 @@ def save_words(words: list[dict]):
         os.replace(tmp, words_path())
 
 
+# ── จำคำที่ร้านแก้ (learn.py) ──────────────────────────────────────────────
+# แต่ละคลิปเก็บคู่คำของตัวเองใน state["learned"] = {"<idx>": [[คำผิด, คำถูก], ...]}
+# → แก้ซับกลับ/ลบคลิป = คู่คำของคลิปนั้นหายไปด้วย ไม่ค้างในความจำ
+# คำที่ร้านสั่งให้ลืม → DATA/memory.json {"forgotten": [...]}
+
+def memory_file() -> str:
+    return os.path.join(DATA, "memory.json")
+
+
+def load_forgotten() -> list[str]:
+    try:
+        with open(memory_file(), encoding="utf-8") as f:
+            v = json.load(f).get("forgotten")
+        return [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def save_forgotten(words: list[str]):
+    with _state_lock:
+        tmp = memory_file() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"forgotten": sorted(set(words))}, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, memory_file())
+
+
+def current_memory(exclude: str | None = None) -> list[dict]:
+    """คู่คำที่ร้านเคยแก้ จากทุกคลิป (ยกเว้นคลิป exclude) + คำที่สั่งแก้ทั้งคลิป − คำที่สั่งให้ลืม"""
+    per = []
+    root = os.path.join(DATA, "projects")
+    for pid in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        if pid == exclude:
+            continue
+        try:
+            with open(os.path.join(root, pid, "state.json"), encoding="utf-8") as f:
+                st = json.load(f)
+            per.append(st["learned"] if "learned" in st else learned_from_old_edits(pid, st))
+        except (OSError, ValueError, HTTPException):
+            continue
+    return shop_memory(per, load_forgotten(), load_words())
+
+
+def learned_from_old_edits(pid: str, st: dict) -> dict:
+    """คลิปที่แก้ซับไว้ก่อนมีระบบจำคำ → คำนวณคู่คำจากที่แก้ไว้ (ไม่เขียนกลับ แค่อ่าน)"""
+    if not st.get("sub_edits") or (st.get("script") or "").strip():
+        return {}
+    loaded = get_loaded_chunks(pid, st)
+    if not loaded:
+        return {}
+    tmp = {}
+    learn_edits(tmp, loaded[0], {int(k): v for k, v in st["sub_edits"].items()
+                                  if k.isdigit() and any(c.idx == int(k) for c in loaded[0])})
+    return tmp["learned"]
+
+
+def freeze_memory(pid: str, refresh: bool = False) -> str:
+    """แนวทางจากคลิปก่อนๆ ที่จะส่งให้ AI แก้ซับคลิปนี้ — จำไว้ใน state ครั้งแรก
+    (ไม่เปลี่ยนตามคลิปอื่นทีหลัง ไม่งั้นผลแก้ซับที่ cache ไว้จะใช้ไม่ได้) · refresh = ผู้ใช้สั่ง AI แก้ใหม่เอง"""
+    st = load_state(pid)
+    if refresh or "memory" not in st:
+        st["memory"] = memory_hint(current_memory(exclude=pid))
+        save_state(pid, st)
+    return st["memory"]
+
+
+def learn_edits(st: dict, chunks: list, edits: dict[int, str | None]):
+    """ร้านแก้ซับ → จำคู่คำ (เทียบกับข้อความที่ถอดเสียงได้) · กลับไปใช้ของเดิม = ลืมคู่คำของท่อนนั้น"""
+    by_idx = {c.idx: c for c in chunks}
+    learned = dict(st.get("learned") or {})
+    for idx, text in edits.items():
+        pairs = extract_pairs(by_idx[idx].text, text) if text else []
+        if pairs:
+            learned[str(idx)] = pairs
+        else:
+            learned.pop(str(idx), None)
+    st["learned"] = learned
+
+
 def fix_path(pid: str) -> str:
     return os.path.join(pdir(pid), "llm_fix.json")
 
@@ -342,11 +424,11 @@ def analysis_for(pid: str, st: dict) -> dict:
     chunks, duration = loaded
     decisions, ai, suggest, subs, fixes, by_word = None, {}, {}, {}, None, set()
     words = load_words()
-    context = st.get("context") or ""
+    context, memory = st.get("context") or "", st.get("memory") or ""
     if not (st["script"] or "").strip():
         decisions = cached_decisions(chunks, llm_path(pid), db=get_energy(pid, st))
-        fixes = cached_fixes(chunks, context, fix_path(pid))
-        ai, suggest = split_fixes(chunks, fixes or [], context)   # ชัวร์ใช้เลย / ไม่ชัวร์ให้ผู้ใช้เลือก
+        fixes = cached_fixes(chunks, context, fix_path(pid), memory=memory)
+        ai, suggest = split_fixes(chunks, fixes or [], context + "\n" + memory)   # ชัวร์ใช้เลย / ไม่ชัวร์ให้ผู้ใช้เลือก
         subs = subtitle_texts(chunks, ai, st.get("sub_edits"), words)
         no_words = subtitle_texts(chunks, ai, st.get("sub_edits"))
         by_word = {i for i, t in subs.items() if t != no_words.get(i)}     # ท่อนที่แก้ด้วย "แก้คำทั้งคลิป"
@@ -519,9 +601,10 @@ def llm_fix(pid: str, req: FixReq):
     context = req.context.strip()[:4000]
     st["context"] = context
     save_state(pid, st)
+    memory = freeze_memory(pid, refresh=True)
     progress = ai_start(pid, "fix", None)
     try:
-        fix_subtitles(loaded[0], context, fix_path(pid), progress=progress)
+        fix_subtitles(loaded[0], context, fix_path(pid), progress=progress, memory=memory)
     except (LLMError, anthropic.AnthropicError) as e:
         raise HTTPException(502, friendly_error(e))
     finally:
@@ -549,6 +632,7 @@ def set_subtitle(pid: str, req: SubtitleReq):
     else:
         edits[str(req.idx)] = " ".join(req.text.split())[:500]
     st["sub_edits"] = edits
+    learn_edits(st, loaded[0], {req.idx: edits.get(str(req.idx))})
     save_state(pid, st)
     res = analysis_for(pid, st)
     return {"chunk": next(c for c in res["chunks"] if c["idx"] == req.idx),
@@ -591,6 +675,7 @@ def set_subtitles(pid: str, req: SubtitlesReq):
         else:
             edits[str(idx)] = " ".join(text.split())[:500]
     st["sub_edits"] = edits
+    learn_edits(st, loaded[0], {i: edits.get(str(i)) for i in req.edits})
     save_state(pid, st)
     return get_project(pid)
 
@@ -624,6 +709,30 @@ def add_word(req: WordReq):
 def remove_word(req: WordReq):
     save_words([w for w in load_words() if w["from"] != " ".join(req.from_.split())])
     return {"words": load_words()}
+
+
+@app.get("/api/memory")
+def get_memory():
+    """คำที่ระบบจำได้จากที่ร้านแก้ซับ (ใช้ช่วย AI แก้ซับคลิปถัดไป)"""
+    return {"memory": current_memory()}
+
+
+class ForgetReq(BaseModel):
+    from_: str = Field(alias="from")
+
+
+@app.post("/api/memory/forget")
+def forget_memory(req: ForgetReq):
+    """ระบบจำผิด → ร้านสั่งให้ลืมคำนี้ (คลิปใหม่จะไม่ส่งคำนี้ให้ AI อีก)"""
+    save_forgotten(load_forgotten() + [" ".join(req.from_.split())])
+    return {"memory": current_memory()}
+
+
+@app.post("/api/memory/restore")
+def restore_memory(req: ForgetReq):
+    """เลิกทำ "ลืมคำนี้" """
+    save_forgotten([w for w in load_forgotten() if w != " ".join(req.from_.split())])
+    return {"memory": current_memory()}
 
 
 @app.post("/api/projects/{pid}/retranscribe")

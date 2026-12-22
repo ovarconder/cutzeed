@@ -159,24 +159,24 @@ def decide_takes(chunks: list[Chunk], cache_path: str, model: str | None = None,
 
 # ---------------------------------------------------------------- แก้คำผิดในซับ
 
-def _fix_prepare(chunks: list[Chunk], context: str, model: str | None):
+def _fix_prepare(chunks: list[Chunk], context: str, model: str | None, memory: str = ""):
     model = model_name(model)
-    user = build_fix_prompt(chunks, context)
+    user = build_fix_prompt(chunks, context, memory)
     return user, _key(FIX_PROMPT_VERSION, FIX_SYSTEM_PROMPT, user, model)
 
 
 def cached_fixes(chunks: list[Chunk], context: str, cache_path: str,
-                 model: str | None = None) -> list[dict] | None:
+                 model: str | None = None, memory: str = "") -> list[dict] | None:
     """ผลแก้ซับที่เคย cache ไว้ (ไม่เรียก API) — None = ยังไม่เคยแก้ด้วย transcript/บริบท/รุ่นนี้"""
-    return _read_cache(cache_path, _fix_prepare(chunks, context, model)[1], "fixes")
+    return _read_cache(cache_path, _fix_prepare(chunks, context, model, memory)[1], "fixes")
 
 
 def fix_subtitles(chunks: list[Chunk], context: str, cache_path: str, model: str | None = None,
-                  client=None, log=print, progress=None) -> list[dict]:
+                  client=None, log=print, progress=None, memory: str = "") -> list[dict]:
     """ให้ Claude แก้คำที่ถอดเสียงผิด → [{idx, text}] (คำตอบดิบ — กรองด้วย llm_fix.accept_fixes)"""
     if not any(c.text.strip() for c in chunks):
         return []
-    user, key = _fix_prepare(chunks, context, model)
+    user, key = _fix_prepare(chunks, context, model, memory)
     cached = _read_cache(cache_path, key, "fixes")
     if cached is not None:
         log(f"[cache] ใช้ผลแก้ซับของ AI เดิม ({len(cached)} ท่อน)")

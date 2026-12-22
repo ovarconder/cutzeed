@@ -142,8 +142,8 @@ def test_llm_fix_button_then_manual_edit(noscript, monkeypatch):
     d = json.load(open(fixture("tomorrowland.llm_fix_v1.json"), encoding="utf-8"))
     fake = FakeFixClient(d["fixes"])
     real = s.fix_subtitles
-    monkeypatch.setattr(s, "fix_subtitles", lambda chunks, ctx, path, progress=None:
-                        real(chunks, ctx, path, client=fake, log=lambda m: None))
+    monkeypatch.setattr(s, "fix_subtitles", lambda chunks, ctx, path, progress=None, memory="":
+                        real(chunks, ctx, path, client=fake, log=lambda m: None, memory=memory))
     c = TestClient(s.app)
     before = c.get(f"/api/projects/{PID}").json()["analysis"]
     assert before["llm"]["fixed"] is False and len(fake.calls) == 0   # เปิดเฉยๆ ไม่เรียก AI
@@ -215,8 +215,8 @@ def test_unsure_subtitle_fix_is_a_suggestion(noscript, monkeypatch):
                           {"idx": 3, "sure": False, "text": "เลื่อนฟีดอยู่ดีๆ ก็เจอโพสต์นี้ครับ บอกว่าเวที "
                            "Tomorrowland ที่พัทยาเนี่ย ก็ปราสาทบายนแล้วคอมเมนต์ก็บอกว่า ช่วยให้เครดิตเจ้าของเดิมด้วย"}])
     real = s.fix_subtitles
-    monkeypatch.setattr(s, "fix_subtitles", lambda chunks, ctx, path, progress=None:
-                        real(chunks, ctx, path, client=fake, log=lambda m: None))
+    monkeypatch.setattr(s, "fix_subtitles", lambda chunks, ctx, path, progress=None, memory="":
+                        real(chunks, ctx, path, client=fake, log=lambda m: None, memory=memory))
     c = TestClient(s.app)
     a = c.post(f"/api/projects/{PID}/llm_fix", json={"context": ""}).json()["analysis"]
     ch3 = a["chunks"][3]
@@ -283,7 +283,7 @@ def test_auto_ai_after_transcription(noscript, monkeypatch):
         gate.wait(5)                                   # ค้างไว้ → ดูว่าหน้าเว็บยังเห็นเป็น "กำลังทำ"
     monkeypatch.setattr(s, "decide_takes", fake_takes)
     monkeypatch.setattr(s, "fix_subtitles",
-                        lambda ch, ctx, path, progress=None: calls.append(("fix", ctx)))
+                        lambda ch, ctx, path, progress=None, memory="": calls.append(("fix", ctx)))
     c = TestClient(s.app)
     s.start_job(PID)
     while not calls:
@@ -327,8 +327,8 @@ def test_accept_all_subtitle_suggestions_and_undo(noscript, monkeypatch):
     fake = FakeFixClient([{"idx": 3, "sure": False, "text": "เลื่อนฟีดอยู่ดีๆ ก็เจอโพสต์นี้ครับ บอกว่าเวที "
                            "Tomorrowland ที่พัทยาเนี่ย ก็ปราสาทบายนแล้วคอมเมนต์ก็บอกว่า ช่วยให้เครดิตเจ้าของเดิมด้วย"}])
     real = s.fix_subtitles
-    monkeypatch.setattr(s, "fix_subtitles", lambda chunks, ctx, path, progress=None:
-                        real(chunks, ctx, path, client=fake, log=lambda m: None))
+    monkeypatch.setattr(s, "fix_subtitles", lambda chunks, ctx, path, progress=None, memory="":
+                        real(chunks, ctx, path, client=fake, log=lambda m: None, memory=memory))
     c = TestClient(s.app)
     a = c.post(f"/api/projects/{PID}/llm_fix", json={"context": ""}).json()["analysis"]
     sugg = {x["idx"]: x["sub_suggest"] for x in a["chunks"] if x["sub_suggest"]}
@@ -353,3 +353,46 @@ def test_checked_segments_saved(project):
     r = c.put(f"/api/projects/{PID}/checked", json={"checked": ["15b", "7", "7", "bad id", "3_27"]})
     assert r.json()["checked"] == ["15b", "3_27", "7"]
     assert c.get(f"/api/projects/{PID}").json()["state"]["checked"] == ["15b", "3_27", "7"]
+
+
+def test_shop_learns_from_subtitle_edits_for_next_clip(noscript, monkeypatch):
+    """แก้ซับคลิปแรก → ระบบจำคู่คำ → AI แก้ซับคลิปถัดไปได้รับคู่คำเป็นแนวทาง · สั่งลืมได้ · เลิกแก้ = ลืม"""
+    from test_llm_fix import FakeFixClient
+    from cutzeed_worker.learn import _tokens
+    c = TestClient(s.app)
+    chunks = s.get_loaded_chunks(PID, s.load_state(PID))[0]
+    ch = next(x for x in chunks if len(x.text) > 20)
+    wrong = next(t for t in _tokens(ch.text) if len(t) >= 3)
+    c.put(f"/api/projects/{PID}/subtitle", json={"idx": ch.idx, "text": ch.text.replace(wrong, "คำทดสอบ", 1)})
+    assert s.load_state(PID)["learned"][str(ch.idx)] == [[wrong, "คำทดสอบ"]]
+    assert c.get("/api/memory").json()["memory"] == [{"from": wrong, "to": "คำทดสอบ", "n": 1}]
+
+    # คลิปที่ 2 ของร้านเดียวกัน
+    pid2 = "fedcba654321"
+    shutil.copytree(noscript, noscript.parent / pid2)
+    st2 = s.load_state(pid2)
+    st2.update(id=pid2, sub_edits={}, learned={})
+    s.save_state(pid2, st2)
+    fake = FakeFixClient([])
+    real = s.fix_subtitles
+    monkeypatch.setattr(s, "fix_subtitles", lambda chunks, ctx, path, progress=None, memory="":
+                        real(chunks, ctx, path, client=fake, log=lambda m: None, memory=memory))
+    c.post(f"/api/projects/{pid2}/llm_fix", json={"context": ""})
+    prompt = json.dumps(fake.calls[0]["messages"], ensure_ascii=False)
+    assert f"{wrong} → คำทดสอบ" in prompt
+    assert s.load_state(pid2)["memory"] == f"{wrong} → คำทดสอบ"
+    assert c.get(f"/api/projects/{pid2}").json()["analysis"]["llm"]["fixed"] is True   # cache ใช้ได้
+
+    # ร้านสั่งลืม / เลิกทำ
+    assert c.post("/api/memory/forget", json={"from": wrong}).json()["memory"] == []
+    assert len(c.post("/api/memory/restore", json={"from": wrong}).json()["memory"]) == 1
+    # กลับไปใช้ซับเดิม → คู่คำของท่อนนั้นหายไปด้วย
+    c.put(f"/api/projects/{PID}/subtitle", json={"idx": ch.idx, "text": None})
+    assert c.get("/api/memory").json()["memory"] == []
+
+    # คลิปที่แก้ซับไว้ก่อนมีระบบจำคำ (state ไม่มี "learned") → ยังนับคู่คำให้
+    st = s.load_state(PID)
+    st["sub_edits"] = {str(ch.idx): ch.text.replace(wrong, "คำทดสอบ", 1)}
+    st.pop("learned")
+    s.save_state(PID, st)
+    assert c.get("/api/memory").json()["memory"] == [{"from": wrong, "to": "คำทดสอบ", "n": 1}]

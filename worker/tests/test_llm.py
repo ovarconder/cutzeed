@@ -252,11 +252,11 @@ def test_unsure_decisions_kept_for_user_to_choose():
     assert (chunks[0].sure, chunks[0].suggest, chunks[0].action) == (False, "drop", "keep")
     assert "แก้เป็นโปรใหม่" in chunks[0].reason and "ถูกพูดซ้ำแค่" in chunks[0].reason
     assert (chunks[1].sure, chunks[1].action) == (True, "drop")            # ชัวร์ → ตัดเลย
-    assert (chunks[2].sure, chunks[2].suggest) == (False, "drop")
+    assert (chunks[2].sure, chunks[2].suggest) == (False, "keep")         # AI เอนไปทางเก็บ
     assert chunks[3].sure and chunks[3].suggest is None
     # AI บอกเองว่าไม่มั่นใจ แม้หลักฐานพอ → ไม่ตัด ให้ผู้ใช้เลือก
     apply_decisions(chunks, [{**dec[1], "sure": False}])
-    assert (chunks[1].action, chunks[1].sure, chunks[1].suggest) == ("keep", False, "drop")
+    assert (chunks[1].action, chunks[1].sure, chunks[1].suggest) == ("keep", False, "drop")   # AI เอนไปทางตัด
 
 
 def test_full_override_restores_trimmed_tail():

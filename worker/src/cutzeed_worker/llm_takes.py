@@ -285,7 +285,7 @@ def apply_decisions(chunks: list[Chunk], decisions: list[dict], db=None) -> list
                 c.sure, c.suggest = False, "drop"
                 c.reason = ai_reason if v[0] == "drop" else f"{v[1]} · AI: {ai_reason}" if ai_reason else v[1]
         elif d and not ai_sure:
-            c.sure, c.suggest = False, "drop"             # AI เก็บไว้ แต่ไม่มั่นใจ (เช่น มีคำลังเลปน)
+            c.sure, c.suggest = False, "keep"             # AI เอนไปทางเก็บ แต่ไม่มั่นใจ → ถามผู้ใช้ (แนะนำ "เก็บ")
             c.reason = ai_reason
         if d is None:
             c.reason = "AI ไม่ได้ตัดสินท่อนนี้ → เก็บไว้"
